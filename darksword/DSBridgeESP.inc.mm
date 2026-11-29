@@ -27,6 +27,15 @@ static BOOL DSLQSummonerKnownType(uint8_t type) {
     }
 }
 
+static uint8_t DSLQSummonerResolvedType(uint32_t skillId, uint8_t reported) {
+    // The game's bSkillType can disagree with the actual spell for slot 4.
+    // Smite IDs are authoritative (also seen as 31080xxx on some builds).
+    int32_t normalized = (int32_t)skillId > 3100000
+        ? (int32_t)skillId - 3100000 : (int32_t)skillId;
+    if (normalized == 80104 || normalized == 80116) return 2;
+    return reported;
+}
+
 static NSString *DSLQSummonerNameForType(uint8_t type) {
     switch (type) {
         case 2: return @"Trừng trị";
@@ -2626,7 +2635,8 @@ static void ds_hosted_apply_lq(void) {
                 BOOL cooling = valid && hero.summonerCooldown[k] > 0;
                 summonerLabel.hidden = !cooling;
                 if (!valid) continue;
-                uint8_t summonerType = hero.summonerType[k];
+                uint8_t summonerType = DSLQSummonerResolvedType(
+                    hero.summonerSkillId[k], hero.summonerType[k]);
                 NSString *name = DSLQSummonerNameForType(summonerType);
                 if (!name)
                     name = [NSString stringWithFormat:@"%u",
