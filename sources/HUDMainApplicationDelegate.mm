@@ -120,7 +120,7 @@ extern "C" void DSLQ_DrawImGuiFrame(void) {
     config.PixelSnapH = false;
     NSString *fontPath = @"/System/Library/Fonts/CoreAddition/ArialBold.ttf";
     io.Fonts->AddFontFromFileTTF(fontPath.UTF8String, 22.0f, &config,
-                                 io.Fonts->GetGlyphRangesLatin());
+                                 io.Fonts->GetGlyphRangesVietnamese());
     ImGui::StyleColorsDark();
     ImGui_ImplMetal_Init(_device);
     _imguiInited = YES;
