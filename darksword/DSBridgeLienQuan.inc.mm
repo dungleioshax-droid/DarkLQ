@@ -123,9 +123,7 @@ static const uint64_t kDSLienQuanIl2CppParentClassOffset = 0x58ULL;
 static const uint64_t kDSLienQuanCameraSystemMainCameraOffset = 0x108ULL;
 static const uint64_t kDSLienQuanCBattleSystemTypeInfoRva = 0x0D0B24A0ULL;
 static const uint64_t kDSLienQuanGameSettingsTypeInfoRva = 0x0D0BCE98ULL;
-// Assets.Scripts.GameLogic.GameInput_TypeInfo / private VInt3 _moveInput @ 0x44.
-static const uint64_t kDSLienQuanGameInputTypeInfoRva = 0x0D0BCDF0ULL;
-static const uint64_t kDSLienQuanGameInputMoveInputOffset = 0x44ULL;
+
 // MethodInfo passed by CUIManagerAdapter.SetFormCameraAdapter to
 // Singleton<CUIManager>.GetInstance. Unlike the get_instance property slot,
 // this entry is initialized on the path that installs m_formCamera.
@@ -215,10 +213,7 @@ static float g_dslqCamZoomExtraWritten = NAN;
 static float g_dslqCamZoomExtraContribution = 0.0f;
 static std::atomic<bool> g_dslqAutoSmiteEnabled(false);
 static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
-// Auto Bijan (external port): steer toward the nearest hero and fire slot 3.
-static std::atomic<bool> g_dslqAutoBijanEnabled(false);
-static bool g_dslqAutoBijanLoadedDefaults = false;
-static CFAbsoluteTime g_dslqAutoBijanNextCast = 0;
+
 // "Hiện Địch" master switch for the hosted overlay (on by default so older
 // installs keep their ESP behaviour until the user turns it off).
 static std::atomic<bool> g_dslqShowEnemiesEnabled(true);
@@ -3534,143 +3529,6 @@ static bool ds_lq_enqueue_smite_message(uint64_t framework,
                                        skillId, 5);
 }
 
-static bool ds_lq_enqueue_ultimate_message(uint64_t framework,
-                                           uint32_t playerId,
-                                           uint32_t targetId,
-                                           int32_t skillId) {
-    return ds_lq_enqueue_skill_message(framework, playerId, targetId,
-                                       skillId, 3);
-}
-
-static void ds_lq_auto_bijan_set(bool enabled) {
-    g_dslqAutoBijanEnabled.store(enabled, std::memory_order_release);
-    [NSUserDefaults.standardUserDefaults setBool:enabled
-                                         forKey:kDSHostedAutoBijanEnabledKey];
-}
-
-static int32_t ds_lq_bijan_ultimate_skill_id(bool *readyOut) {
-    if (readyOut) *readyOut = false;
-    uint64_t host = g_dslqCachedHostActor;
-    if (!ds_lq_valid(host)) return 0;
-    uint64_t control = ds_lq_read_ptr(
-        host + kDSLienQuanActorRootSkillControlOffset);
-    uint64_t array = ds_lq_read_ptr(
-        control + kDSLienQuanSkillSlotArrayOffset);
-    if (!ds_lq_valid(array)) return 0;
-    uint64_t slot = ds_lq_read_ptr(array + kDSLienQuanManagedArrayDataOffset +
-                                   3ULL * sizeof(uint64_t));
-    if (!ds_lq_valid(slot)) return 0;
-    uint64_t skill = ds_lq_read_ptr(
-        slot + kDSLienQuanLogicSkillSlotSkillOffset);
-    if (!ds_lq_valid(skill)) return 0;
-    int32_t skillId = 0;
-    if (!ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
-                    &skillId, sizeof(skillId)) || skillId <= 0) return 0;
-    DSLQLQCrypticInt32 cooldown = {};
-    if (readyOut &&
-        ds_lq_read(slot + kDSLienQuanSkillSlotCooldownOffset,
-                   &cooldown, sizeof(cooldown)) &&
-        ds_lq_cryptic_int32_value(cooldown) == 0) *readyOut = true;
-    return skillId;
-}
-
-static bool ds_lq_bijan_pick_target(uint32_t *objectIdOut,
-                                    float *dxOut, float *dzOut) {
-    uint64_t host = g_dslqCachedHostActor;
-    if (!ds_lq_valid(host)) return false;
-    DSLQActorMotion hostMotion = {};
-    if (!ds_lq_read(host + kDSLienQuanActorRootLocationOffset,
-                    &hostMotion, sizeof(hostMotion))) return false;
-    float hostWorld[3] = {};
-    ds_lq_location_with_forward(hostMotion.location, hostMotion.forward,
-                                true, hostWorld);
-
-    os_unfair_lock_lock(&g_dslqLiveSourceLock);
-    int count = g_dslqLiveSource.ready ? g_dslqLiveSource.enemyCount : 0;
-    count = MIN(MAX(count, 0), kDSLQMaxEnemies);
-    DSLQEnemyReadSource candidates[kDSLQMaxEnemies] = {};
-    for (int i = 0; i < count; i++) candidates[i] = g_dslqLiveSource.enemies[i];
-    int hostCamp = g_dslqCachedHostCamp;
-    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
-
-    float bestDist = 120.0f;
-    float bestDx = 0.0f, bestDz = 0.0f;
-    uint32_t bestId = 0;
-    for (int i = 0; i < count; i++) {
-        DSLQActorMotion motion = {};
-        if (!ds_lq_copy_pinned_span(candidates[i].motion, &motion,
-                                    sizeof(motion))) continue;
-        float world[3] = {};
-        ds_lq_location_with_forward(motion.location, motion.forward,
-                                    true, world);
-        float dx = world[0] - hostWorld[0];
-        float dz = world[2] - hostWorld[2];
-        float dist = sqrtf(dx * dx + dz * dz);
-        if (dist <= 0.5f || dist >= bestDist) continue;
-        uint32_t objectId = 0;
-        if (!ds_lq_read(candidates[i].actor +
-                            kDSLienQuanActorRootObjectIdOffset,
-                        &objectId, sizeof(objectId)) || !objectId) continue;
-        bestDist = dist;
-        bestDx = dx;
-        bestDz = dz;
-        bestId = objectId;
-    }
-    if (!bestId) return false;
-    float length = sqrtf(bestDx * bestDx + bestDz * bestDz);
-    if (length < 0.001f) return false;
-    if (hostCamp == 2) {
-        bestDx = -bestDx;
-        bestDz = -bestDz;
-    }
-    if (objectIdOut) *objectIdOut = bestId;
-    if (dxOut) *dxOut = bestDx / length;
-    if (dzOut) *dzOut = bestDz / length;
-    return true;
-}
-
-static void ds_lq_auto_bijan_tick(CFAbsoluteTime now, uint64_t framework) {
-    if (!g_dslqAutoBijanLoadedDefaults) {
-        g_dslqAutoBijanLoadedDefaults = true;
-        bool enabled = [NSUserDefaults.standardUserDefaults
-            boolForKey:kDSHostedAutoBijanEnabledKey];
-        g_dslqAutoBijanEnabled.store(enabled, std::memory_order_release);
-    }
-    if (!g_dslqAutoBijanEnabled.load(std::memory_order_acquire)) return;
-    if (!ds_lq_valid(framework)) return;
-
-    uint32_t targetId = 0;
-    float dirX = 0.0f, dirZ = 0.0f;
-    if (!ds_lq_bijan_pick_target(&targetId, &dirX, &dirZ)) return;
-
-    // Drive the managed input field with a fixed-point direction vector.
-    uint64_t gameInput = ds_lq_mono_singleton_instance(
-        kDSLienQuanGameInputTypeInfoRva);
-    if (ds_lq_valid(gameInput)) {
-        int32_t move[3] = {
-            (int32_t)(dirX * 1000.0f), 0,
-            (int32_t)(dirZ * 1000.0f)
-        };
-        ds_debug_write_bytes(g_dslqVmMap,
-                             gameInput + kDSLienQuanGameInputMoveInputOffset,
-                             move, sizeof(move));
-    }
-
-    bool skillReady = false;
-    int32_t skillId = ds_lq_bijan_ultimate_skill_id(&skillReady);
-    if (!skillReady || skillId <= 0 || now < g_dslqAutoBijanNextCast) return;
-    uint64_t hostLogic = ds_lq_read_ptr(
-        framework + kDSLienQuanKyriosHostLogicOffset);
-    uint32_t playerId = 0;
-    if (!hostLogic ||
-        !ds_lq_read(hostLogic + kDSLienQuanHostPlayerIdOffset,
-                    &playerId, sizeof(playerId)) || !playerId) return;
-    if (ds_lq_enqueue_ultimate_message(framework, playerId, targetId, skillId))
-        g_dslqAutoBijanNextCast = now + 2.0;
-    else
-        g_dslqAutoBijanNextCast = now + 0.50;
-}
-
 static void ds_lq_auto_smite_tick(CFAbsoluteTime now, uint64_t framework,
                                   uint64_t hostActor,
                                   uint32_t hostPlayerId) {
@@ -5327,7 +5185,6 @@ static void ds_lq_tick(void) {
     uint64_t autoSmiteFramework = framework
         ? framework : g_dslqCachedFramework;
     ds_lq_auto_smite_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
-    ds_lq_auto_bijan_tick(now, autoSmiteFramework);
 }
 
 static uint64_t ds_lq_static_fields_from_typeinfo(uint64_t typeInfoRva) {

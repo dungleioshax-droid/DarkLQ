@@ -688,7 +688,6 @@ static float ds_lq_camera_zoom_value(void);
 static void ds_lq_camera_zoom_set(bool enabled, float value);
 static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
-static void ds_lq_auto_bijan_set(bool enabled);
 static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_has_render_source(void);
@@ -698,7 +697,6 @@ static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
 static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
 static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
-static NSString * const kDSHostedAutoBijanEnabledKey = @"lq_auto_bijan_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
     @"lq_auto_smite_objectives_only";
 static NSString * const kDSHostedMenuAnchorXKey = @"lq_menu_anchor_x";
@@ -885,8 +883,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UISwitch *_autoSmiteSwitch;
     UILabel *_autoSmiteObjectivesOnlyLabel;
     UISwitch *_autoSmiteObjectivesOnlySwitch;
-    UILabel *_autoBijanLabel;
-    UISwitch *_autoBijanSwitch;
     UILabel *_showEnemiesLabel;
     UISwitch *_showEnemiesSwitch;
     UILabel *_displaySectionLabel;
@@ -1022,20 +1018,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
            action:@selector(dsAutoSmiteObjectivesOnlySwitchChanged:)
  forControlEvents:UIControlEventValueChanged];
     [_panelView addSubview:_autoSmiteObjectivesOnlySwitch];
-
-    _autoBijanLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _autoBijanLabel.text = @"Auto Bijan";
-    _autoBijanLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _autoBijanLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_autoBijanLabel];
-
-    _autoBijanSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoBijanSwitch.onTintColor = ds_hosted_menu_accent();
-    _autoBijanSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
-    [_autoBijanSwitch addTarget:self
-                         action:@selector(dsAutoBijanSwitchChanged:)
-               forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_autoBijanSwitch];
 
     _showEnemiesLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _showEnemiesLabel.text = @"Hiện Địch";
@@ -1192,7 +1174,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _autoSmiteSwitch.on = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     _autoSmiteObjectivesOnlySwitch.on =
         [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
-    _autoBijanSwitch.on = [defaults boolForKey:kDSHostedAutoBijanEnabledKey];
     // Existing installs pre-date this switch: keep enemy ESP on by default.
     if (![defaults objectForKey:kDSHostedShowEnemiesEnabledKey]) {
         [defaults setBool:YES forKey:kDSHostedShowEnemiesEnabledKey];
@@ -1260,8 +1241,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     CGFloat boundsW = CGRectGetWidth(bounds);
     CGFloat panelW = MIN((CGFloat)300.0, MAX((CGFloat)250.0, boundsW - 28.0));
     CGFloat boundsH = CGRectGetHeight(bounds);
-    CGFloat panelH = MIN((CGFloat)422.0, MAX((CGFloat)300.0, boundsH - 20.0));
-    CGFloat scale = panelH / 422.0;
+    CGFloat panelH = MIN((CGFloat)390.0, MAX((CGFloat)300.0, boundsH - 20.0));
+    CGFloat scale = panelH / 390.0;
     CGFloat (^sy)(CGFloat) = ^(CGFloat value) { return value * scale; };
     CGFloat defaultPanelY = MIN((CGFloat)82.0,
         MAX((CGFloat)10.0, boundsH - panelH - 10.0));
@@ -1316,27 +1297,24 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(15.0, sy(196.0), 140.0, sy(20.0));
     _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(
         panelWidth - 62.0, sy(192.0), 51.0, 31.0);
-    _autoBijanLabel.frame = CGRectMake(15.0, sy(228.0), 140.0, sy(20.0));
-    _autoBijanSwitch.frame = CGRectMake(
-        panelWidth - 62.0, sy(224.0), 51.0, 31.0);
-    _sectionSeparator2.frame = CGRectMake(14.0, sy(260.0), panelWidth - 28.0, 1.0);
+    _sectionSeparator2.frame = CGRectMake(14.0, sy(228.0), panelWidth - 28.0, 1.0);
 
-    _tuneSectionLabel.frame = CGRectMake(15.0, sy(267.0), panelWidth - 30.0, sy(14.0));
-    _zoomLabel.frame = CGRectMake(15.0, sy(288.0), 46.0, sy(18.0));
-    _zoomValueLabel.frame = CGRectMake(panelWidth - 58.0, sy(288.0), 44.0, sy(18.0));
-    _zoomSlider.frame = CGRectMake(64.0, sy(285.0), panelWidth - 128.0, sy(24.0));
+    _tuneSectionLabel.frame = CGRectMake(15.0, sy(235.0), panelWidth - 30.0, sy(14.0));
+    _zoomLabel.frame = CGRectMake(15.0, sy(256.0), 46.0, sy(18.0));
+    _zoomValueLabel.frame = CGRectMake(panelWidth - 58.0, sy(256.0), 44.0, sy(18.0));
+    _zoomSlider.frame = CGRectMake(64.0, sy(253.0), panelWidth - 128.0, sy(24.0));
 
-    _minimapXLabel.frame = CGRectMake(15.0, sy(318.0), 38.0, sy(18.0));
-    _minimapXMinusButton.frame = CGRectMake(54.0, sy(315.0), 26.0, sy(26.0));
-    _minimapXSlider.frame = CGRectMake(84.0, sy(316.0), panelWidth - 156.0, sy(24.0));
-    _minimapXPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(315.0), 26.0, sy(26.0));
-    _minimapXValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(318.0), 24.0, sy(18.0));
+    _minimapXLabel.frame = CGRectMake(15.0, sy(286.0), 38.0, sy(18.0));
+    _minimapXMinusButton.frame = CGRectMake(54.0, sy(283.0), 26.0, sy(26.0));
+    _minimapXSlider.frame = CGRectMake(84.0, sy(284.0), panelWidth - 156.0, sy(24.0));
+    _minimapXPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(283.0), 26.0, sy(26.0));
+    _minimapXValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(286.0), 24.0, sy(18.0));
 
-    _minimapYLabel.frame = CGRectMake(15.0, sy(350.0), 38.0, sy(18.0));
-    _minimapYMinusButton.frame = CGRectMake(54.0, sy(347.0), 26.0, sy(26.0));
-    _minimapYSlider.frame = CGRectMake(84.0, sy(348.0), panelWidth - 156.0, sy(24.0));
-    _minimapYPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(347.0), 26.0, sy(26.0));
-    _minimapYValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(350.0), 24.0, sy(18.0));
+    _minimapYLabel.frame = CGRectMake(15.0, sy(318.0), 38.0, sy(18.0));
+    _minimapYMinusButton.frame = CGRectMake(54.0, sy(315.0), 26.0, sy(26.0));
+    _minimapYSlider.frame = CGRectMake(84.0, sy(316.0), panelWidth - 156.0, sy(24.0));
+    _minimapYPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(315.0), 26.0, sy(26.0));
+    _minimapYValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(318.0), 24.0, sy(18.0));
 
     _resetButton.frame = CGRectMake(14.0, panelH - sy(44.0),
                                     panelWidth - 28.0, sy(30.0));
@@ -1456,10 +1434,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     ds_lq_auto_smite_objectives_only_set(sender.on);
 }
 
-- (void)dsAutoBijanSwitchChanged:(UISwitch *)sender {
-    ds_lq_auto_bijan_set(sender.on);
-}
-
 - (void)dsShowEnemiesSwitchChanged:(UISwitch *)sender {
     ds_lq_show_enemies_set(sender.on);
     // Repaint immediately with the current live source; waiting for the next
@@ -1518,7 +1492,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _enableSwitch.on = NO;
     _autoSmiteSwitch.on = NO;
     _autoSmiteObjectivesOnlySwitch.on = NO;
-    _autoBijanSwitch.on = NO;
     _showEnemiesSwitch.on = YES;
     [_zoomSlider setValue:1.0f animated:YES];
     [_minimapXSlider setValue:0.0f animated:YES];
@@ -1526,7 +1499,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     ds_lq_camera_zoom_set(false, 1.0f);
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
-    ds_lq_auto_bijan_set(false);
     ds_lq_show_enemies_set(true);
     ds_hosted_minimap_set_offset(CGPointZero);
     [self dsUpdateValueLabel];
