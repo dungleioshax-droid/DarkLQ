@@ -691,6 +691,7 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_has_render_source(void);
+static void ds_lq_invalidate_projection_for_orientation(void);
 static void ds_hosted_apply_lq(void);
 
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
@@ -2168,6 +2169,9 @@ static DSHostedDisplayLinkDriver *g_hostedDisplayLinkDriver = nil;
 static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation) {
     if (!g_hostedLayer || (int)orientation == g_hostedLastOrientation) return;
     g_hostedLastOrientation = (int)orientation;
+    // Viewport and projection are orientation-dependent; the match epoch does
+    // not change on rotation, so drop the cached frame and re-read the camera.
+    ds_lq_invalidate_projection_for_orientation();
     CGRect windowBounds = g_hostedWindow.bounds;
     if (UIInterfaceOrientationIsLandscape(orientation)) {
         g_hostedLayer.bounds = CGRectMake(0, 0, windowBounds.size.height,

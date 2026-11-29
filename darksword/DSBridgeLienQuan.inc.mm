@@ -446,6 +446,19 @@ enum : uint32_t {
     kDSLQRecoverStaleSource = 1u << 2,
 };
 
+// Called when the SpringBoard overlay changes orientation: the cached
+// view-projection matrix and viewport belong to the old orientation and the
+// match epoch does not change on rotation, so force a fresh camera sample.
+static void ds_lq_invalidate_projection_for_orientation(void) {
+    g_dslqProjectionFrameCache.valid = false;
+    g_dslqCachedCameraSystem = 0;
+    g_dslqCachedManagedCamera = 0;
+    g_dslqCachedNativeCamera = 0;
+    g_dslqCachedViewportValid = false;
+    g_dslqNextCameraRepin = 0;
+    g_dslqRecoveryFlags.fetch_or(kDSLQRecoverCamera, std::memory_order_release);
+}
+
 static bool ds_lq_has_render_source(void) {
     uint64_t mapperEpoch = ds_debug_shmem_epoch();
     os_unfair_lock_lock(&g_dslqLiveSourceLock);
