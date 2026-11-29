@@ -2620,7 +2620,15 @@ static void ds_hosted_apply_lq(void) {
                 if (healthLabel) healthLabel.hidden = YES;
             }
             BOOL showSummoner = ds_lq_show_summoner_enabled();
-            for (int k = 0; k < 2; k++) {
+            // Slot 4 reports inconsistent/bogus spell data on this build;
+            // only slot 5 (the right-hand icon) is reliable.
+            if (g_hostedLQSummonerIcons[slot][0])
+                g_hostedLQSummonerIcons[slot][0].hidden = YES;
+            if (g_hostedLQSummonerLabels[slot][0])
+                g_hostedLQSummonerLabels[slot][0].hidden = YES;
+            if (g_hostedLQSummonerCodeLabels[slot][0])
+                g_hostedLQSummonerCodeLabels[slot][0].hidden = YES;
+            for (int k = 1; k < 2; k++) {
                 CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
                 if (!summonerLabel) continue;
                 // The icon stays visible like a hero icon; only the countdown
