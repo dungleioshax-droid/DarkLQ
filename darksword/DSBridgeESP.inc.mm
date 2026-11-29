@@ -1248,7 +1248,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _showEnemiesSwitch.frame = CGRectMake(
         CGRectGetWidth(panelBounds) - 62.0, 130.0, 51.0, 31.0);
     _statusLabel.frame = CGRectMake(13.0, CGRectGetHeight(panelBounds) - 60.0,
-                                    panelWidth - 26.0, 20.0);
+                                    CGRectGetWidth(panelBounds) - 26.0, 20.0);
     _zoomLabel.frame = CGRectMake(13.0, 167.0, 52.0, 20.0);
     _zoomValueLabel.frame = CGRectMake(CGRectGetWidth(panelBounds) - 58.0, 167.0, 46.0, 20.0);
     _zoomSlider.frame = CGRectMake(66.0, 164.0, CGRectGetWidth(panelBounds) - 132.0, 26.0);
