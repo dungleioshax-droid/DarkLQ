@@ -885,6 +885,7 @@ typedef struct {
     bool ultimateCooldownValid;
     bool talentCooldownValid;
     uint32_t summonerSkillId[2];
+    uint8_t summonerType[2];
     int32_t summonerCooldown[2];
     bool summonerValid[2];
     bool minimapValid;

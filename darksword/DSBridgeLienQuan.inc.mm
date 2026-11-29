@@ -81,6 +81,9 @@ static const size_t kDSLienQuanSkillSlotCount = 16;
 static const uint64_t kDSLienQuanLogicSkillSlotSyncDataOffset = 0x88ULL;
 static const uint64_t kDSLienQuanLogicSkillSlotSkillOffset = 0x120ULL;
 static const uint64_t kDSLienQuanLogicSkillIdOffset = 0x20ULL;
+// NucleusDrive.Logic.Skill.cfgData -> ResSkillCfgInfo.bSkillType (RES_SUMMONERSKILL_TYPE).
+static const uint64_t kDSLienQuanSkillCfgDataOffset = 0x78ULL;
+static const uint64_t kDSLienQuanResSkillCfgTypeOffset = 0x40ULL;
 static const uint64_t kDSLienQuanActorLinkerSkillControlOffset = 0x18ULL;
 static const uint64_t kDSLienQuanVisualSkillSlotArrayOffset = 0x30ULL;
 // View SkillSlot+0x18 is the same inline SkillStateData value.
@@ -364,6 +367,7 @@ typedef struct {
     // Summoner spells live in skill slots 4 and 5.
     DSLQPinnedSpan summonerCooldown[2];
     uint32_t summonerSkillId[2];
+    uint8_t summonerType[2];
 } DSLQEnemyReadSource;
 
 typedef struct {
@@ -917,6 +921,14 @@ static bool ds_lq_publish_enemy_read_source(
                 (void)ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
                                  &next[i].summonerSkillId[slotIndex],
                                  sizeof(next[i].summonerSkillId[slotIndex]));
+                uint64_t cfg = ds_lq_read_ptr(
+                    skill + kDSLienQuanSkillCfgDataOffset);
+                if (ds_lq_valid(cfg)) {
+                    uint8_t type = 0;
+                    if (ds_lq_read(cfg + kDSLienQuanResSkillCfgTypeOffset,
+                                   &type, sizeof(type)))
+                        next[i].summonerType[slotIndex] = type;
+                }
             }
             (void)ds_lq_pin_span(
                 slot + kDSLienQuanSkillSlotCooldownOffset,
@@ -4365,6 +4377,7 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
             for (int k = 0; k < 2; k++) {
                 out[i].summonerSkillId[k] =
                     source.enemies[i].summonerSkillId[k];
+                out[i].summonerType[k] = source.enemies[i].summonerType[k];
                 DSLQLQCrypticInt32 rawSummoner = {};
                 out[i].summonerValid[k] =
                     source.enemies[i].summonerCooldown[k].localFirst &&

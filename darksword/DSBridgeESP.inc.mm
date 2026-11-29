@@ -6,6 +6,31 @@
 // nằm ở DSBridgeLienQuan.inc.mm; file này giữ hosted overlay và render loop.
 
 #import "KGVNHeroIcons/Herolib.h"
+#import "KGVNHeroIcons/SummonerIcon.h"
+
+static UIImage *g_dslqSummonerIconCache[18] = {};
+
+static UIImage *DSLQSummonerIconForTypeCached(uint8_t type) {
+    if (type >= 18) return nil;
+    if (!g_dslqSummonerIconCache[type])
+        g_dslqSummonerIconCache[type] = DSLQSummonerIconForType(type);
+    return g_dslqSummonerIconCache[type];
+}
+
+static NSString *DSLQSummonerNameForType(uint8_t type) {
+    switch (type) {
+        case 2: return @"Trừng trị";
+        case 3: case 8: return @"Cấp cứu";
+        case 5: return @"Tốc hành";
+        case 6: return @"Bộc phá";
+        case 7: return @"Gầm thét";
+        case 9: return @"Suy nhược";
+        case 10: return @"Ngất ngư";
+        case 11: return @"Thanh tẩy";
+        case 12: case 16: return @"Tốc biến";
+        default: return nil;
+    }
+}
 
 static BOOL ds_debug_user_address(uint64_t address) {
     return address >= 0x100000000ULL && address < 0x1600000000ULL;
@@ -2590,9 +2615,15 @@ static void ds_hosted_apply_lq(void) {
                 summonerLabel.hidden = !valid;
                 codeLabel.hidden = !valid;
                 if (!valid) continue;
-                uint32_t skillId = hero.summonerSkillId[k];
-                NSString *name = (skillId == 80104 || skillId == 80116)
-                    ? @"TT" : [NSString stringWithFormat:@"%u", skillId % 1000];
+                uint8_t summonerType = hero.summonerType[k];
+                NSString *name = DSLQSummonerNameForType(summonerType);
+                if (!name)
+                    name = [NSString stringWithFormat:@"%u",
+                            hero.summonerSkillId[k] % 1000];
+                UIImage *spellIcon =
+                    DSLQSummonerIconForTypeCached(summonerType);
+                icon.contents = spellIcon
+                    ? (__bridge id)spellIcon.CGImage : nil;
                 NSString *countdown = [NSString stringWithFormat:@"%d",
                                        hero.summonerCooldown[k]];
                 if (![summonerLabel.string isEqualToString:countdown])
