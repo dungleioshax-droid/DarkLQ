@@ -690,12 +690,15 @@ static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
+static bool ds_lq_show_summoner_enabled(void);
+static void ds_lq_show_summoner_set(bool enabled);
 static bool ds_lq_has_render_source(void);
 static void ds_lq_invalidate_projection_for_orientation(void);
 static void ds_hosted_apply_lq(void);
 
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
 static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
+static NSString * const kDSHostedShowSummonerEnabledKey = @"lq_show_summoner_enabled";
 static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
@@ -886,6 +889,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UISwitch *_autoSmiteObjectivesOnlySwitch;
     UILabel *_showEnemiesLabel;
     UISwitch *_showEnemiesSwitch;
+    UILabel *_showSummonerLabel;
+    UISwitch *_showSummonerSwitch;
     UILabel *_displaySectionLabel;
     UILabel *_autoSectionLabel;
     UILabel *_tuneSectionLabel;
@@ -1034,6 +1039,20 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
                  forControlEvents:UIControlEventValueChanged];
     [_panelView addSubview:_showEnemiesSwitch];
 
+    _showSummonerLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _showSummonerLabel.text = @"Hiện Phụ trợ";
+    _showSummonerLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
+    _showSummonerLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    [_panelView addSubview:_showSummonerLabel];
+
+    _showSummonerSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
+    _showSummonerSwitch.onTintColor = ds_hosted_menu_accent();
+    _showSummonerSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [_showSummonerSwitch addTarget:self
+                            action:@selector(dsShowSummonerSwitchChanged:)
+                  forControlEvents:UIControlEventValueChanged];
+    [_panelView addSubview:_showSummonerSwitch];
+
     _zoomLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _zoomLabel.text = @"Zoom";
     _zoomLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
@@ -1180,6 +1199,10 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
         [defaults setBool:YES forKey:kDSHostedShowEnemiesEnabledKey];
     }
     _showEnemiesSwitch.on = [defaults boolForKey:kDSHostedShowEnemiesEnabledKey];
+    if (![defaults objectForKey:kDSHostedShowSummonerEnabledKey]) {
+        [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
+    }
+    _showSummonerSwitch.on = [defaults boolForKey:kDSHostedShowSummonerEnabledKey];
     id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
     id storedAnchorX = [defaults objectForKey:kDSHostedMenuAnchorXKey];
     id storedAnchorY = [defaults objectForKey:kDSHostedMenuAnchorYKey];
@@ -1242,8 +1265,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     CGFloat boundsW = CGRectGetWidth(bounds);
     CGFloat panelW = MIN((CGFloat)300.0, MAX((CGFloat)250.0, boundsW - 28.0));
     CGFloat boundsH = CGRectGetHeight(bounds);
-    CGFloat panelH = MIN((CGFloat)390.0, MAX((CGFloat)300.0, boundsH - 20.0));
-    CGFloat scale = panelH / 390.0;
+    CGFloat panelH = MIN((CGFloat)422.0, MAX((CGFloat)300.0, boundsH - 20.0));
+    CGFloat scale = panelH / 422.0;
     CGFloat (^sy)(CGFloat) = ^(CGFloat value) { return value * scale; };
     CGFloat defaultPanelY = MIN((CGFloat)82.0,
         MAX((CGFloat)10.0, boundsH - panelH - 10.0));
@@ -1288,34 +1311,36 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _displaySectionLabel.frame = CGRectMake(15.0, sy(47.0), panelWidth - 30.0, sy(14.0));
     _showEnemiesLabel.frame = CGRectMake(15.0, sy(70.0), 120.0, sy(20.0));
     _showEnemiesSwitch.frame = CGRectMake(panelWidth - 62.0, sy(66.0), 51.0, 31.0);
-    _enableLabel.frame = CGRectMake(15.0, sy(102.0), 120.0, sy(20.0));
-    _enableSwitch.frame = CGRectMake(panelWidth - 62.0, sy(98.0), 51.0, 31.0);
-    _sectionSeparator1.frame = CGRectMake(14.0, sy(134.0), panelWidth - 28.0, 1.0);
+    _showSummonerLabel.frame = CGRectMake(15.0, sy(102.0), 130.0, sy(20.0));
+    _showSummonerSwitch.frame = CGRectMake(panelWidth - 62.0, sy(98.0), 51.0, 31.0);
+    _enableLabel.frame = CGRectMake(15.0, sy(134.0), 120.0, sy(20.0));
+    _enableSwitch.frame = CGRectMake(panelWidth - 62.0, sy(130.0), 51.0, 31.0);
+    _sectionSeparator1.frame = CGRectMake(14.0, sy(166.0), panelWidth - 28.0, 1.0);
 
-    _autoSectionLabel.frame = CGRectMake(15.0, sy(141.0), panelWidth - 30.0, sy(14.0));
-    _autoSmiteLabel.frame = CGRectMake(15.0, sy(164.0), 120.0, sy(20.0));
-    _autoSmiteSwitch.frame = CGRectMake(panelWidth - 62.0, sy(160.0), 51.0, 31.0);
-    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(15.0, sy(196.0), 140.0, sy(20.0));
+    _autoSectionLabel.frame = CGRectMake(15.0, sy(173.0), panelWidth - 30.0, sy(14.0));
+    _autoSmiteLabel.frame = CGRectMake(15.0, sy(196.0), 120.0, sy(20.0));
+    _autoSmiteSwitch.frame = CGRectMake(panelWidth - 62.0, sy(192.0), 51.0, 31.0);
+    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(15.0, sy(228.0), 140.0, sy(20.0));
     _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(
-        panelWidth - 62.0, sy(192.0), 51.0, 31.0);
-    _sectionSeparator2.frame = CGRectMake(14.0, sy(228.0), panelWidth - 28.0, 1.0);
+        panelWidth - 62.0, sy(224.0), 51.0, 31.0);
+    _sectionSeparator2.frame = CGRectMake(14.0, sy(260.0), panelWidth - 28.0, 1.0);
 
-    _tuneSectionLabel.frame = CGRectMake(15.0, sy(235.0), panelWidth - 30.0, sy(14.0));
-    _zoomLabel.frame = CGRectMake(15.0, sy(256.0), 46.0, sy(18.0));
-    _zoomValueLabel.frame = CGRectMake(panelWidth - 58.0, sy(256.0), 44.0, sy(18.0));
-    _zoomSlider.frame = CGRectMake(64.0, sy(253.0), panelWidth - 128.0, sy(24.0));
+    _tuneSectionLabel.frame = CGRectMake(15.0, sy(267.0), panelWidth - 30.0, sy(14.0));
+    _zoomLabel.frame = CGRectMake(15.0, sy(288.0), 46.0, sy(18.0));
+    _zoomValueLabel.frame = CGRectMake(panelWidth - 58.0, sy(288.0), 44.0, sy(18.0));
+    _zoomSlider.frame = CGRectMake(64.0, sy(285.0), panelWidth - 128.0, sy(24.0));
 
-    _minimapXLabel.frame = CGRectMake(15.0, sy(286.0), 38.0, sy(18.0));
-    _minimapXMinusButton.frame = CGRectMake(54.0, sy(283.0), 26.0, sy(26.0));
-    _minimapXSlider.frame = CGRectMake(84.0, sy(284.0), panelWidth - 156.0, sy(24.0));
-    _minimapXPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(283.0), 26.0, sy(26.0));
-    _minimapXValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(286.0), 24.0, sy(18.0));
+    _minimapXLabel.frame = CGRectMake(15.0, sy(318.0), 38.0, sy(18.0));
+    _minimapXMinusButton.frame = CGRectMake(54.0, sy(315.0), 26.0, sy(26.0));
+    _minimapXSlider.frame = CGRectMake(84.0, sy(316.0), panelWidth - 156.0, sy(24.0));
+    _minimapXPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(315.0), 26.0, sy(26.0));
+    _minimapXValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(318.0), 24.0, sy(18.0));
 
-    _minimapYLabel.frame = CGRectMake(15.0, sy(318.0), 38.0, sy(18.0));
-    _minimapYMinusButton.frame = CGRectMake(54.0, sy(315.0), 26.0, sy(26.0));
-    _minimapYSlider.frame = CGRectMake(84.0, sy(316.0), panelWidth - 156.0, sy(24.0));
-    _minimapYPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(315.0), 26.0, sy(26.0));
-    _minimapYValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(318.0), 24.0, sy(18.0));
+    _minimapYLabel.frame = CGRectMake(15.0, sy(350.0), 38.0, sy(18.0));
+    _minimapYMinusButton.frame = CGRectMake(54.0, sy(347.0), 26.0, sy(26.0));
+    _minimapYSlider.frame = CGRectMake(84.0, sy(348.0), panelWidth - 156.0, sy(24.0));
+    _minimapYPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(347.0), 26.0, sy(26.0));
+    _minimapYValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(350.0), 24.0, sy(18.0));
 
     _resetButton.frame = CGRectMake(14.0, panelH - sy(44.0),
                                     panelWidth - 28.0, sy(30.0));
@@ -1442,6 +1467,11 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     if (NSThread.isMainThread) ds_hosted_apply_lq();
 }
 
+- (void)dsShowSummonerSwitchChanged:(UISwitch *)sender {
+    ds_lq_show_summoner_set(sender.on);
+    if (NSThread.isMainThread) ds_hosted_apply_lq();
+}
+
 - (void)dsZoomSliderChanged:(UISlider *)sender {
     // Moving the slider is an explicit request to use camera zoom. Keeping the
     // switch off here made every slider event restore the stock value.
@@ -1494,6 +1524,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _autoSmiteSwitch.on = NO;
     _autoSmiteObjectivesOnlySwitch.on = NO;
     _showEnemiesSwitch.on = YES;
+    _showSummonerSwitch.on = YES;
     [_zoomSlider setValue:1.0f animated:YES];
     [_minimapXSlider setValue:0.0f animated:YES];
     [_minimapYSlider setValue:0.0f animated:YES];
@@ -1501,6 +1532,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_show_enemies_set(true);
+    ds_lq_show_summoner_set(true);
     ds_hosted_minimap_set_offset(CGPointZero);
     [self dsUpdateValueLabel];
 }
@@ -1709,6 +1741,7 @@ static UIImageView *g_hostedLQHeroViews[5] = {};
 static UIImageView *g_hostedLQMinimapViews[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CATextLayer *g_hostedLQHealthLabels[5] = {};
+static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CAShapeLayer *g_hostedLQUltimateDiamonds[5] = {};
 static CATextLayer *g_hostedLQUltimateLabels[5] = {};
 static CATextLayer *g_hostedLQTalentLabels[5] = {};
@@ -2206,6 +2239,10 @@ static void ds_hosted_lq_hide_all(void) {
         if (statusView && !statusView.hidden) statusView.hidden = YES;
         if (g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
+        for (int k = 0; k < 2; k++) {
+            if (g_hostedLQSummonerLabels[i][k])
+                g_hostedLQSummonerLabels[i][k].hidden = YES;
+        }
         if (g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
         if (g_hostedLQUltimateLabels[i])
@@ -2526,9 +2563,32 @@ static void ds_hosted_apply_lq(void) {
             } else {
                 if (healthLabel) healthLabel.hidden = YES;
             }
+            BOOL showSummoner = ds_lq_show_summoner_enabled();
+            for (int k = 0; k < 2; k++) {
+                CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
+                if (!summonerLabel) continue;
+                BOOL valid = showSummoner && hero.summonerValid[k] &&
+                             hero.summonerSkillId[k] != 0;
+                summonerLabel.hidden = !valid;
+                if (!valid) continue;
+                NSString *text = hero.summonerCooldown[k] > 0
+                    ? [NSString stringWithFormat:@"P%d %d",
+                       k + 1, hero.summonerCooldown[k]]
+                    : [NSString stringWithFormat:@"P%d R", k + 1];
+                if (![summonerLabel.string isEqualToString:text])
+                    summonerLabel.string = text;
+                CGFloat labelW = 34.0;
+                summonerLabel.frame = CGRectMake(
+                    position.x + (k == 0 ? -labelW - 1.0 : 1.0),
+                    position.y + iconSize * 0.5 + 2.0, labelW, 12.0);
+            }
         } else {
             if (g_hostedLQHealthLabels[slot])
                 g_hostedLQHealthLabels[slot].hidden = YES;
+            for (int k = 0; k < 2; k++) {
+                if (g_hostedLQSummonerLabels[slot][k])
+                    g_hostedLQSummonerLabels[slot][k].hidden = YES;
+            }
         }
         if (view.hidden != hidden) view.hidden = hidden;
         ds_hosted_lq_apply_cooldowns(
@@ -2564,6 +2624,10 @@ static void ds_hosted_apply_lq(void) {
         }
         if (!touched[i] && g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
+        for (int k = 0; k < 2; k++) {
+            if (!touched[i] && g_hostedLQSummonerLabels[i][k])
+                g_hostedLQSummonerLabels[i][k].hidden = YES;
+        }
         if (!touched[i] && g_hostedLQMinimapViews[i])
             g_hostedLQMinimapViews[i].hidden = YES;
         if (!touched[i] && g_hostedLQStatusHeroViews[i])
@@ -2907,6 +2971,22 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             [g_hostedLayer addSublayer:healthLabel];
             g_hostedLQHealthLabels[i] = healthLabel;
 
+            for (int k = 0; k < 2; k++) {
+                CATextLayer *summonerLabel = [CATextLayer layer];
+                summonerLabel.actions = noAnim;
+                summonerLabel.contentsScale = scale;
+                summonerLabel.alignmentMode = kCAAlignmentCenter;
+                summonerLabel.fontSize = 9.0;
+                summonerLabel.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:9.0 weight:UIFontWeightBold];
+                summonerLabel.foregroundColor =
+                    [UIColor colorWithRed:0.35 green:0.75 blue:1.0
+                                   alpha:1.0].CGColor;
+                summonerLabel.hidden = YES;
+                [g_hostedLayer addSublayer:summonerLabel];
+                g_hostedLQSummonerLabels[i][k] = summonerLabel;
+            }
+
             UIImageView *hero = [[UIImageView alloc]
                 initWithFrame:CGRectMake(0, 0, kDSLQHeroIconSize,
                                          kDSLQHeroIconSize)];
@@ -3183,6 +3263,8 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQMinimapViews[index] = nil;
             g_hostedLQStatusHeroViews[index] = nil;
             g_hostedLQHealthLabels[index] = nil;
+            for (int k = 0; k < 2; k++)
+                g_hostedLQSummonerLabels[index][k] = nil;
             g_hostedLQUltimateDiamonds[index] = nil;
             g_hostedLQUltimateLabels[index] = nil;
             g_hostedLQTalentLabels[index] = nil;

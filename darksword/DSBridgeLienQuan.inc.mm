@@ -217,6 +217,7 @@ static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
 // "Hiện Địch" master switch for the hosted overlay (on by default so older
 // installs keep their ESP behaviour until the user turns it off).
 static std::atomic<bool> g_dslqShowEnemiesEnabled(true);
+static std::atomic<bool> g_dslqShowSummonerEnabled(true);
 static bool g_dslqAutoSmiteLoadedDefaults = false;
 static bool g_dslqAutoSmiteWasEnabled = false;
 static uint64_t g_dslqAutoSmitePool = 0;
@@ -352,6 +353,9 @@ typedef struct {
     DSLQPinnedSpan behavior;
     DSLQPinnedSpan sight;
     DSLQPinnedSpan ultimateCooldown;
+    // Summoner spells live in skill slots 4 and 5.
+    DSLQPinnedSpan summonerCooldown[2];
+    uint32_t summonerSkillId[2];
 } DSLQEnemyReadSource;
 
 typedef struct {
@@ -488,6 +492,8 @@ static void ds_lq_release_enemy_pins(const DSLQEnemyReadSource &enemy) {
     ds_lq_unpin_span(enemy.behavior);
     ds_lq_unpin_span(enemy.sight);
     ds_lq_unpin_span(enemy.ultimateCooldown);
+    ds_lq_unpin_span(enemy.summonerCooldown[0]);
+    ds_lq_unpin_span(enemy.summonerCooldown[1]);
 }
 
 static void ds_lq_release_monster_pins(
@@ -890,6 +896,25 @@ static bool ds_lq_publish_enemy_read_source(
                 ultimate + kDSLienQuanSkillSlotCooldownOffset,
                 sizeof(DSLQLQCrypticInt32), &next[i].ultimateCooldown);
         }
+
+        for (size_t j = 0; j < count; j++) {
+            int type = slotTypes[i][j];
+            if (type != 4 && type != 5) continue;
+            int slotIndex = type - 4;
+            uint64_t slot = skillSnapshots[i].slots[j];
+            if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
+            uint64_t skill = ds_lq_read_ptr(
+                slot + kDSLienQuanLogicSkillSlotSkillOffset);
+            if (ds_lq_valid(skill)) {
+                (void)ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
+                                 &next[i].summonerSkillId[slotIndex],
+                                 sizeof(next[i].summonerSkillId[slotIndex]));
+            }
+            (void)ds_lq_pin_span(
+                slot + kDSLienQuanSkillSlotCooldownOffset,
+                sizeof(DSLQLQCrypticInt32),
+                &next[i].summonerCooldown[slotIndex]);
+        }
     }
     // Do not publish a roster with permanently missing visibility bytes. The
     // ActorLinker list can trail the logic list briefly at match startup; a
@@ -1226,6 +1251,16 @@ static void ds_lq_show_enemies_set(bool enabled) {
                                          forKey:kDSHostedShowEnemiesEnabledKey];
 }
 
+static bool ds_lq_show_summoner_enabled(void) {
+    return g_dslqShowSummonerEnabled.load(std::memory_order_acquire);
+}
+
+static void ds_lq_show_summoner_set(bool enabled) {
+    g_dslqShowSummonerEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults setBool:enabled
+                                         forKey:kDSHostedShowSummonerEnabledKey];
+}
+
 static float ds_lq_camera_zoom_value(void) {
     return g_dslqCamZoomValue.load(std::memory_order_acquire);
 }
@@ -1295,6 +1330,12 @@ static void ds_lq_camera_zoom_tick(CFAbsoluteTime now) {
         bool enabled = stored
             ? [defaults boolForKey:kDSHostedShowEnemiesEnabledKey] : true;
         g_dslqShowEnemiesEnabled.store(enabled, std::memory_order_release);
+        id storedSummoner =
+            [defaults objectForKey:kDSHostedShowSummonerEnabledKey];
+        bool showSummoner = storedSummoner
+            ? [defaults boolForKey:kDSHostedShowSummonerEnabledKey] : true;
+        g_dslqShowSummonerEnabled.store(showSummoner,
+                                        std::memory_order_release);
     }
     if (!g_dslqCamZoomLoadedDefaults) {
         g_dslqCamZoomLoadedDefaults = true;
@@ -4310,6 +4351,21 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                 int32_t milliseconds = MAX(
                     ds_lq_cryptic_int32_value(rawUltimate), 0);
                 out[i].ultimateCooldown = (milliseconds + 999) / 1000;
+            }
+            for (int k = 0; k < 2; k++) {
+                out[i].summonerSkillId[k] =
+                    source.enemies[i].summonerSkillId[k];
+                DSLQLQCrypticInt32 rawSummoner = {};
+                out[i].summonerValid[k] =
+                    source.enemies[i].summonerCooldown[k].localFirst &&
+                    ds_lq_copy_pinned_span(
+                        source.enemies[i].summonerCooldown[k], &rawSummoner,
+                        sizeof(rawSummoner));
+                if (out[i].summonerValid[k]) {
+                    int32_t milliseconds = MAX(
+                        ds_lq_cryptic_int32_value(rawSummoner), 0);
+                    out[i].summonerCooldown[k] = (milliseconds + 999) / 1000;
+                }
             }
             int32_t behavior = 0;
             bool behaviorValid = source.enemies[i].behavior.localFirst &&

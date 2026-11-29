@@ -559,8 +559,8 @@ Local alias trỏ vào cùng backing object của page `kgvn`, nên đây là wr
 
 Call-site rõ ràng hiện tại là camera zoom:
 
-- Ghi `Moba_Camera` additional zoom tại `DSBridgeLienQuan.inc.mm:1251`.
-- Ghi byte `changed = 1` tại `DSBridgeLienQuan.inc.mm:1281`.
+- Ghi `Moba_Camera` additional zoom tại `DSBridgeLienQuan.inc.mm:1286`.
+- Ghi byte `changed = 1` tại `DSBridgeLienQuan.inc.mm:1316`.
 - Chỉ tiếp tục ghi khi tùy chọn camera zoom được bật.
 - Khi tắt, code dừng ghi tiếp nhưng không khôi phục baseline.
 
