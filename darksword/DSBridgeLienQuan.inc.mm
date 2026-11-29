@@ -302,6 +302,14 @@ typedef struct {
 // Main-thread cache shared by the hero and monster projection passes in the
 // same display callback. Hero fills it first; monster reuses it immediately.
 static DSLQProjectionFrameCache g_dslqProjectionFrameCache = {};
+// Immutable-for-a-match geometry: reuse the last confirmed sample when a
+// single reader pass fails to refresh it, so minimap markers never blink.
+static DSLQMinimapGeometry g_dslqLastGoodMinimap = {};
+
+static void ds_lq_minimap_use_last_good(DSLQMinimapGeometry &map) {
+    if (map.valid) g_dslqLastGoodMinimap = map;
+    else if (g_dslqLastGoodMinimap.valid) map = g_dslqLastGoodMinimap;
+}
 
 // Minimap layout and conversion factors are immutable for one match. Confirm
 // five matching runtime samples before locking them so partially initialized
@@ -1071,6 +1079,7 @@ static void ds_lq_reset_runtime_cache(void) {
     ds_lq_reset_lerp_positions();
     g_dslqMinimapCandidate = {};
     g_dslqMinimapCache = {};
+    g_dslqLastGoodMinimap = {};
     g_dslqMinimapStableSamples = 0;
     g_dslqMinimapCacheLocked = false;
     g_dslqMinimapCandidateSince = 0;
@@ -4236,6 +4245,7 @@ static int ds_lq_copy_projected_monsters(
         projectionOK = true;
     }
     if (!projectionOK || hostCamp <= 0) return -1;
+    ds_lq_minimap_use_last_good(minimap);
     for (int i = 0; i < sourceCount; i++) {
         const MonsterFrameSample &sample = samples[i];
         DSLQProjectedMonster &projected = out[i];
@@ -4387,6 +4397,7 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
             ds_lq_copy_coherent_camera(source.camera, matrices);
     }
     os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+    ds_lq_minimap_use_last_good(minimap);
 
     if (!sourceOK) {
         if (sourceWasPublished) {

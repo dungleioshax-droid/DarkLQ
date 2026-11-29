@@ -2625,12 +2625,12 @@ static void ds_hosted_apply_lq(void) {
             g_hostedLQHeroHasMinimapPosition[slot] = YES;
             g_hostedLQHeroMinimapLastSeen[slot] = g_hostedLQRenderSequence;
         }
-        // Hold the last good marker for up to ~1s of missed geometry instead
-        // of blinking off between reader passes.
+        // Brief hold only; the reader now reuses the last valid geometry, so a
+        // fresh position is normally available on the next frame.
         BOOL heldMinimap = !freshMinimap &&
             g_hostedLQHeroHasMinimapPosition[slot] &&
             (g_hostedLQRenderSequence -
-                g_hostedLQHeroMinimapLastSeen[slot]) <= 60;
+                g_hostedLQHeroMinimapLastSeen[slot]) <= 12;
         if (heldMinimap) {
             minimapX = g_hostedLQHeroLastMinimapPositions[slot].x;
             minimapY = g_hostedLQHeroLastMinimapPositions[slot].y;
