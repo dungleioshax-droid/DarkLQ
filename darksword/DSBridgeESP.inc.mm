@@ -17,6 +17,16 @@ static UIImage *DSLQSummonerIconForTypeCached(uint8_t type) {
     return g_dslqSummonerIconCache[type];
 }
 
+static BOOL DSLQSummonerKnownType(uint8_t type) {
+    switch (type) {
+        case 2: case 3: case 5: case 6: case 7: case 8:
+        case 9: case 10: case 11: case 12: case 16:
+            return YES;
+        default:
+            return NO;
+    }
+}
+
 static NSString *DSLQSummonerNameForType(uint8_t type) {
     switch (type) {
         case 2: return @"Trừng trị";
@@ -2607,7 +2617,8 @@ static void ds_hosted_apply_lq(void) {
                 // The icon stays visible like a hero icon; only the countdown
                 // text is blank until the enemy actually uses the spell.
                 BOOL valid = showSummoner && hero.summonerValid[k] &&
-                             hero.summonerSkillId[k] != 0;
+                             hero.summonerSkillId[k] != 0 &&
+                             DSLQSummonerKnownType(hero.summonerType[k]);
                 CALayer *icon = g_hostedLQSummonerIcons[slot][k];
                 CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
                 icon.hidden = !valid;
