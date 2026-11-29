@@ -7,20 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A0000000000000000000001C /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0000000000000000000001D /* MetalKit.framework */; };
-		A0000000000000000000001A /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0000000000000000000001B /* Metal.framework */; };
-		A00000000000000000000001 /* imgui.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000002 /* imgui.cpp */; };
-		A00000000000000000000003 /* imgui_draw.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000004 /* imgui_draw.cpp */; };
-		A00000000000000000000005 /* imgui_impl_metal.mm in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000006 /* imgui_impl_metal.mm */; };
-		A00000000000000000000007 /* imgui_tables.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000008 /* imgui_tables.cpp */; };
-		A00000000000000000000009 /* imgui_widgets.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000A /* imgui_widgets.cpp */; };
-		A0000000000000000000000B /* imconfig.h in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000C /* imconfig.h */; };
-		A0000000000000000000000D /* imgui.h in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000000E /* imgui.h */; };
-		A0000000000000000000000F /* imgui_impl_metal.h in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000010 /* imgui_impl_metal.h */; };
-		A00000000000000000000011 /* imgui_internal.h in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* imgui_internal.h */; };
-		A00000000000000000000013 /* imstb_rectpack.h in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000014 /* imstb_rectpack.h */; };
-		A00000000000000000000015 /* imstb_textedit.h in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000016 /* imstb_textedit.h */; };
-		A00000000000000000000017 /* imstb_truetype.h in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000018 /* imstb_truetype.h */; };
 		DSE5E89FE25688FD3B972ED4 /* libxpf.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = DS3A0647113D290CFB5F7D9F /* libxpf.dylib */; };
 		DSDF9FC129B4EF9BBE225879 /* libgrabkernel2.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = DS02D856F5C47EF0755250DA /* libgrabkernel2.dylib */; };
 		DSAEFB1BD8D28F00EAD13763 /* libxpf.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = DS3A0647113D290CFB5F7D9F /* libxpf.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -147,20 +133,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		A0000000000000000000001D /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.framework"; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
-		A0000000000000000000001B /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.framework"; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
-		A00000000000000000000002 /* imgui.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = imgui.cpp; sourceTree = "<group>"; };
-		A00000000000000000000004 /* imgui_draw.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = imgui_draw.cpp; sourceTree = "<group>"; };
-		A00000000000000000000006 /* imgui_impl_metal.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = imgui_impl_metal.mm; sourceTree = "<group>"; };
-		A00000000000000000000008 /* imgui_tables.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = imgui_tables.cpp; sourceTree = "<group>"; };
-		A0000000000000000000000A /* imgui_widgets.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = imgui_widgets.cpp; sourceTree = "<group>"; };
-		A0000000000000000000000C /* imconfig.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imconfig.h; sourceTree = "<group>"; };
-		A0000000000000000000000E /* imgui.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imgui.h; sourceTree = "<group>"; };
-		A00000000000000000000010 /* imgui_impl_metal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imgui_impl_metal.h; sourceTree = "<group>"; };
-		A00000000000000000000012 /* imgui_internal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imgui_internal.h; sourceTree = "<group>"; };
-		A00000000000000000000014 /* imstb_rectpack.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imstb_rectpack.h; sourceTree = "<group>"; };
-		A00000000000000000000016 /* imstb_textedit.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imstb_textedit.h; sourceTree = "<group>"; };
-		A00000000000000000000018 /* imstb_truetype.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = imstb_truetype.h; sourceTree = "<group>"; };
 		DS3A0647113D290CFB5F7D9F /* libxpf.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libxpf.dylib; path = Vendor/darksword-lib-thin/libxpf.dylib; sourceTree = SOURCE_ROOT; };
 		DS02D856F5C47EF0755250DA /* libgrabkernel2.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libgrabkernel2.dylib; path = Vendor/darksword-lib-thin/libgrabkernel2.dylib; sourceTree = SOURCE_ROOT; };
 		DS5DD4BDAA87258C38A20CEA /* DSInProcessHUD.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = DSInProcessHUD.h; path = darksword/DSInProcessHUD.h; sourceTree = SOURCE_ROOT; };
@@ -291,8 +263,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A0000000000000000000001A /* Metal.framework in Frameworks */,
-				A0000000000000000000001C /* MetalKit.framework in Frameworks */,
 				CC654E332DABD9C200D54F83 /* AppIntents.framework in Frameworks */,
 				CC654E362DABD9C200D54F83 /* BackBoardServices.Sim.tbd in Frameworks */,
 				CC654E372DABD9C200D54F83 /* IOKit.Sim.tbd in Frameworks */,
@@ -306,8 +276,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A0000000000000000000001A /* Metal.framework in Frameworks */,
-				A0000000000000000000001C /* MetalKit.framework in Frameworks */,
 				CC711D992B5BFF2F007235A6 /* SpringBoardServices.tbd in Frameworks */,
 				CC711D9E2B5C0081007235A6 /* AssertionServices.tbd in Frameworks */,
 				DSE5E89FE25688FD3B972ED4 /* libxpf.dylib in Frameworks */,
@@ -323,25 +291,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A00000000000000000000019 /* imgui */ = {
-			isa = PBXGroup;
-			children = (
-			A00000000000000000000002 /* imgui.cpp */,
-			A00000000000000000000004 /* imgui_draw.cpp */,
-			A00000000000000000000006 /* imgui_impl_metal.mm */,
-			A00000000000000000000008 /* imgui_tables.cpp */,
-			A0000000000000000000000A /* imgui_widgets.cpp */,
-			A0000000000000000000000C /* imconfig.h */,
-			A0000000000000000000000E /* imgui.h */,
-			A00000000000000000000010 /* imgui_impl_metal.h */,
-			A00000000000000000000012 /* imgui_internal.h */,
-			A00000000000000000000014 /* imstb_rectpack.h */,
-			A00000000000000000000016 /* imstb_textedit.h */,
-			A00000000000000000000018 /* imstb_truetype.h */,
-			);
-			path = imgui;
-			sourceTree = "<group>";
-		};
 		DSB100052B5BF5C6007235A6 /* darksword */ = {
 			isa = PBXGroup;
 			children = (
@@ -375,7 +324,6 @@
 				CC711D652B5BF6B7007235A6 /* headers */,
 				CC711D942B5BFE9F007235A6 /* libraries */,
 				CC711D032B5BF550007235A6 /* supports */,
-				A00000000000000000000019 /* imgui */,
 				DSB100052B5BF5C6007235A6 /* darksword */,
 				CC711D1D2B5BF5C6007235A6 /* sources */,
 				CC8DDA972B66318E001C7C9E /* Frameworks */,
@@ -548,8 +496,6 @@
 		CC8DDA972B66318E001C7C9E /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-			A0000000000000000000001B /* Metal.framework */,
-			A0000000000000000000001D /* MetalKit.framework */,
 				CC8DDA982B66318E001C7C9E /* AppIntents.framework */,
 			);
 			name = Frameworks;
@@ -681,11 +627,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A00000000000000000000001 /* imgui.cpp in Sources */,
-				A00000000000000000000003 /* imgui_draw.cpp in Sources */,
-				A00000000000000000000005 /* imgui_impl_metal.mm in Sources */,
-				A00000000000000000000007 /* imgui_tables.cpp in Sources */,
-				A00000000000000000000009 /* imgui_widgets.cpp in Sources */,
 				CC654E0F2DABD9C200D54F83 /* ActivateHUDIntent.swift in Sources */,
 				CC654E102DABD9C200D54F83 /* TSSettingsIndex.swift in Sources */,
 				CC654E112DABD9C200D54F83 /* HUDHelper.mm in Sources */,
@@ -727,11 +668,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A00000000000000000000001 /* imgui.cpp in Sources */,
-				A00000000000000000000003 /* imgui_draw.cpp in Sources */,
-				A00000000000000000000005 /* imgui_impl_metal.mm in Sources */,
-				A00000000000000000000007 /* imgui_tables.cpp in Sources */,
-				A00000000000000000000009 /* imgui_widgets.cpp in Sources */,
 				CC8DDA8F2B654DC8001C7C9E /* ActivateHUDIntent.swift in Sources */,
 				CC9130A72B62A33A006E3280 /* TSSettingsIndex.swift in Sources */,
 				CC711D4A2B5BF5C6007235A6 /* HUDHelper.mm in Sources */,
