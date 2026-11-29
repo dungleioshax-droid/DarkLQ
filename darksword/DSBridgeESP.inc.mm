@@ -690,6 +690,9 @@ static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
+static bool ds_lq_has_render_source(void);
+static int ds_lq_debug_enemy_count(void);
+static void ds_hosted_apply_lq(void);
 
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
 static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
@@ -860,6 +863,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UISwitch *_autoSmiteObjectivesOnlySwitch;
     UILabel *_showEnemiesLabel;
     UISwitch *_showEnemiesSwitch;
+    UILabel *_statusLabel;
     UILabel *_zoomLabel;
     UISlider *_zoomSlider;
     UILabel *_zoomValueLabel;
@@ -983,6 +987,17 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
                            action:@selector(dsShowEnemiesSwitchChanged:)
                  forControlEvents:UIControlEventValueChanged];
     [_panelView addSubview:_showEnemiesSwitch];
+
+    _statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _statusLabel.textColor = [UIColor colorWithWhite:0.72 alpha:1.0];
+    _statusLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.0
+                                                        weight:UIFontWeightRegular];
+    [_panelView addSubview:_statusLabel];
+    [NSTimer scheduledTimerWithTimeInterval:0.5
+                                     target:self
+                                   selector:@selector(dsRefreshStatus:)
+                                   userInfo:nil
+                                    repeats:YES];
 
     _zoomLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _zoomLabel.text = @"Zoom";
@@ -1232,6 +1247,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _showEnemiesLabel.frame = CGRectMake(13.0, 135.0, 90.0, 20.0);
     _showEnemiesSwitch.frame = CGRectMake(
         CGRectGetWidth(panelBounds) - 62.0, 130.0, 51.0, 31.0);
+    _statusLabel.frame = CGRectMake(13.0, CGRectGetHeight(panelBounds) - 60.0,
+                                    panelWidth - 26.0, 20.0);
     _zoomLabel.frame = CGRectMake(13.0, 167.0, 52.0, 20.0);
     _zoomValueLabel.frame = CGRectMake(CGRectGetWidth(panelBounds) - 58.0, 167.0, 46.0, 20.0);
     _zoomSlider.frame = CGRectMake(66.0, 164.0, CGRectGetWidth(panelBounds) - 132.0, 26.0);
@@ -1366,6 +1383,19 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
 
 - (void)dsShowEnemiesSwitchChanged:(UISwitch *)sender {
     ds_lq_show_enemies_set(sender.on);
+    // Repaint immediately with the current live source; waiting for the next
+    // reader snapshot made the switch look unresponsive.
+    if (NSThread.isMainThread) ds_hosted_apply_lq();
+}
+
+- (void)dsRefreshStatus:(NSTimer *)timer {
+    (void)timer;
+    BOOL on = ds_lq_show_enemies_enabled();
+    BOOL source = ds_lq_has_render_source();
+    int count = ds_lq_debug_enemy_count();
+    _statusLabel.text = [NSString stringWithFormat:
+        @"ESP:%@ src:%@ enemy:%d", on ? @"ON" : @"OFF",
+        source ? @"OK" : @"--", count];
 }
 
 - (void)dsZoomSliderChanged:(UISlider *)sender {

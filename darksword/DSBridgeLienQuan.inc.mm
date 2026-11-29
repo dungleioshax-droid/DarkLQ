@@ -1195,17 +1195,16 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled) {
         setBool:enabled forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
 }
 
+// Pure atomic read — safe from the display-link/main-thread render callback.
 static bool ds_lq_show_enemies_enabled(void) {
-    static bool loadedDefaults = false;
-    if (!loadedDefaults) {
-        loadedDefaults = true;
-        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        id stored = [defaults objectForKey:kDSHostedShowEnemiesEnabledKey];
-        bool enabled = stored
-            ? [defaults boolForKey:kDSHostedShowEnemiesEnabledKey] : true;
-        g_dslqShowEnemiesEnabled.store(enabled, std::memory_order_release);
-    }
     return g_dslqShowEnemiesEnabled.load(std::memory_order_acquire);
+}
+
+static int ds_lq_debug_enemy_count(void) {
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    int count = g_dslqLiveSource.ready ? g_dslqLiveSource.enemyCount : 0;
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+    return count;
 }
 
 static void ds_lq_show_enemies_set(bool enabled) {
@@ -1275,6 +1274,15 @@ static void ds_lq_camera_sync_moba_extra(uint64_t cameraSystem,
 
 static void ds_lq_camera_zoom_tick(CFAbsoluteTime now) {
     (void)now;
+    static bool loadedShowEnemiesDefaults = false;
+    if (!loadedShowEnemiesDefaults) {
+        loadedShowEnemiesDefaults = true;
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        id stored = [defaults objectForKey:kDSHostedShowEnemiesEnabledKey];
+        bool enabled = stored
+            ? [defaults boolForKey:kDSHostedShowEnemiesEnabledKey] : true;
+        g_dslqShowEnemiesEnabled.store(enabled, std::memory_order_release);
+    }
     if (!g_dslqCamZoomLoadedDefaults) {
         g_dslqCamZoomLoadedDefaults = true;
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
