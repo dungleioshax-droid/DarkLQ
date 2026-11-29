@@ -1,3 +1,10 @@
+# Local dump artifacts (large; not needed by CI)
+dump.cs
+script.json
+KGVNFramework/
+__pycache__/
+CameraDebug.log
+
 .cache/
 .theos/
 packages/
