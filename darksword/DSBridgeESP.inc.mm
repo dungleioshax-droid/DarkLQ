@@ -2574,11 +2574,15 @@ static void ds_hosted_apply_lq(void) {
                              hero.summonerCooldown[k] > 0;
                 summonerLabel.hidden = !valid;
                 if (!valid) continue;
-                NSString *text = [NSString stringWithFormat:@"%d",
-                                  hero.summonerCooldown[k]];
+                uint32_t skillId = hero.summonerSkillId[k];
+                NSString *name = nil;
+                if (skillId == 80104 || skillId == 80116) name = @"TT";
+                else name = [NSString stringWithFormat:@"%u", skillId % 1000];
+                NSString *text = [NSString stringWithFormat:@"%@ %d",
+                                  name, hero.summonerCooldown[k]];
                 if (![summonerLabel.string isEqualToString:text])
                     summonerLabel.string = text;
-                CGFloat labelW = 34.0;
+                CGFloat labelW = 44.0;
                 summonerLabel.frame = CGRectMake(
                     position.x + (k == 0 ? -labelW - 1.0 : 1.0),
                     position.y + iconSize * 0.5 + 2.0, labelW, 12.0);
