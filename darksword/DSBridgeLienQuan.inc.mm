@@ -308,6 +308,10 @@ static DSLQProjectionFrameCache g_dslqProjectionFrameCache = {};
 // Immutable-for-a-match geometry: reuse the last confirmed sample when a
 // single reader pass fails to refresh it, so minimap markers never blink.
 static DSLQMinimapGeometry g_dslqLastGoodMinimap = {};
+static float g_dslqLastGoodMatrices[32] = {};
+static float g_dslqLastGoodViewport[4] = {};
+static bool g_dslqLastGoodViewportValid = false;
+static bool g_dslqLastGoodCameraValid = false;
 
 static void ds_lq_minimap_use_last_good(DSLQMinimapGeometry &map) {
     if (map.valid) g_dslqLastGoodMinimap = map;
@@ -950,8 +954,10 @@ static bool ds_lq_publish_enemy_read_source(
     // Do not publish a roster with permanently missing visibility bytes. The
     // ActorLinker list can trail the logic list briefly at match startup; a
     // later worker pass will retry the complete roster once it is populated.
-    if (allPinned && ds_lq_attach_sight_sources(next, enemyCount) != enemyCount)
-        allPinned = false;
+    // Allow a partially attached roster (some enemies may not have a linker
+    // yet) instead of dropping the whole snapshot.
+    int attachedSight = ds_lq_attach_sight_sources(next, enemyCount);
+    (void)attachedSight;
     if (!allPinned || enemyCount <= 0) {
         for (int i = 0; i < enemyCount; i++)
             ds_lq_release_enemy_pins(next[i]);
@@ -1103,6 +1109,7 @@ static void ds_lq_reset_runtime_cache(void) {
     g_dslqMinimapCandidate = {};
     g_dslqMinimapCache = {};
     g_dslqLastGoodMinimap = {};
+    g_dslqLastGoodCameraValid = false;
     g_dslqMinimapStableSamples = 0;
     g_dslqMinimapCacheLocked = false;
     g_dslqMinimapCandidateSince = 0;
@@ -1847,7 +1854,7 @@ static bool ds_lq_parse_hero_fields(const uint8_t fields[kDSLienQuanActorFieldsS
            fields + (kDSLienQuanActorRootLocationOffset -
                      kDSLienQuanActorRootMetaOffset),
            sizeof(location));
-    if (meta.actorType != 0 ||
+    if (meta.actorType != 0 && meta.actorType != 1 ||
         (meta.configId == 0 && meta.playerId == 0) ||
         !ds_lq_location_valid(&location)) return false;
     if (locationOut) *locationOut = location;
@@ -4490,21 +4497,32 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
     g_dslqLocationSampleFailureStreak.store(0, std::memory_order_release);
     if (!cameraReadOK || ds_lq_matrix_nonzero_count(matrices) < 4 ||
         ds_lq_matrix_nonzero_count(matrices + 16) < 4) {
-        uint32_t failures = g_dslqCameraSampleFailureStreak.fetch_add(
-            1, std::memory_order_acq_rel) + 1;
-        if (failures >= 3) {
-            g_dslqRecoveryFlags.fetch_or(kDSLQRecoverCamera,
-                                         std::memory_order_release);
+        if (g_dslqLastGoodCameraValid) {
+            memcpy(matrices, g_dslqLastGoodMatrices, sizeof(matrices));
+            memcpy(viewport, g_dslqLastGoodViewport, sizeof(viewport));
+            viewportOK = g_dslqLastGoodViewportValid;
+            cameraReadOK = true;
+        } else {
+            uint32_t failures = g_dslqCameraSampleFailureStreak.fetch_add(
+                1, std::memory_order_acq_rel) + 1;
+            if (failures >= 3) {
+                g_dslqRecoveryFlags.fetch_or(kDSLQRecoverCamera,
+                                             std::memory_order_release);
+            }
+            // Do not publish an empty projection on a transient camera failure;
+            // the renderer keeps the last valid icon frames for this callback.
+            return -1;
         }
-        // Do not publish an empty projection on a transient camera failure;
-        // the renderer keeps the last valid icon frames for this callback.
-        return -1;
     }
     g_dslqCameraSampleFailureStreak.store(0, std::memory_order_release);
 
 
     float viewProjection[16] = {};
     ds_lq_multiply_matrices(matrices, matrices + 16, viewProjection);
+    memcpy(g_dslqLastGoodMatrices, matrices, sizeof(g_dslqLastGoodMatrices));
+    memcpy(g_dslqLastGoodViewport, viewport, sizeof(g_dslqLastGoodViewport));
+    g_dslqLastGoodViewportValid = viewportOK;
+    g_dslqLastGoodCameraValid = true;
     g_dslqProjectionFrameCache.mapperEpoch = mapperEpoch;
     g_dslqProjectionFrameCache.matchEpoch = renderEpoch;
     g_dslqProjectionFrameCache.battle = renderBattle;
