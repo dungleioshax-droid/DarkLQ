@@ -2567,14 +2567,15 @@ static void ds_hosted_apply_lq(void) {
             for (int k = 0; k < 2; k++) {
                 CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
                 if (!summonerLabel) continue;
+                // Blank until the enemy actually uses the spell; only show
+                // the remaining cooldown seconds after that.
                 BOOL valid = showSummoner && hero.summonerValid[k] &&
-                             hero.summonerSkillId[k] != 0;
+                             hero.summonerSkillId[k] != 0 &&
+                             hero.summonerCooldown[k] > 0;
                 summonerLabel.hidden = !valid;
                 if (!valid) continue;
-                NSString *text = hero.summonerCooldown[k] > 0
-                    ? [NSString stringWithFormat:@"P%d %d",
-                       k + 1, hero.summonerCooldown[k]]
-                    : [NSString stringWithFormat:@"P%d R", k + 1];
+                NSString *text = [NSString stringWithFormat:@"%d",
+                                  hero.summonerCooldown[k]];
                 if (![summonerLabel.string isEqualToString:text])
                     summonerLabel.string = text;
                 CGFloat labelW = 34.0;
