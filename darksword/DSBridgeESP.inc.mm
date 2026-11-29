@@ -2604,16 +2604,16 @@ static void ds_hosted_apply_lq(void) {
             for (int k = 0; k < 2; k++) {
                 CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
                 if (!summonerLabel) continue;
-                // Blank until the enemy actually uses the spell; only show
-                // the remaining cooldown seconds after that.
+                // The icon stays visible like a hero icon; only the countdown
+                // text is blank until the enemy actually uses the spell.
                 BOOL valid = showSummoner && hero.summonerValid[k] &&
-                             hero.summonerSkillId[k] != 0 &&
-                             hero.summonerCooldown[k] > 0;
+                             hero.summonerSkillId[k] != 0;
                 CALayer *icon = g_hostedLQSummonerIcons[slot][k];
                 CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
                 icon.hidden = !valid;
-                summonerLabel.hidden = !valid;
                 codeLabel.hidden = !valid;
+                BOOL cooling = valid && hero.summonerCooldown[k] > 0;
+                summonerLabel.hidden = !cooling;
                 if (!valid) continue;
                 uint8_t summonerType = hero.summonerType[k];
                 NSString *name = DSLQSummonerNameForType(summonerType);
