@@ -691,8 +691,6 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_has_render_source(void);
-static int ds_lq_debug_enemy_count(void);
-static void ds_lq_debug_state(int *listOK, int *roots, int *sight, int *camera);
 static void ds_hosted_apply_lq(void);
 
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
@@ -707,6 +705,25 @@ static NSString * const kDSHostedMenuPanelXKey = @"lq_menu_panel_x";
 static NSString * const kDSHostedMenuPanelYKey = @"lq_menu_panel_y";
 static NSString * const kDSHostedMinimapOffsetXKey = @"lq_minimap_offset_x";
 static NSString * const kDSHostedMinimapOffsetYKey = @"lq_minimap_offset_y";
+static inline UIColor *ds_hosted_menu_accent(void) {
+    return [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0
+                          alpha:1.0];
+}
+
+static UILabel *ds_hosted_section_label(NSString *text) {
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+    label.text = text;
+    label.textColor = ds_hosted_menu_accent();
+    label.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold];
+    return label;
+}
+
+static UIView *ds_hosted_separator(void) {
+    UIView *view = [[UIView alloc] initWithFrame:CGRectZero];
+    view.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+    return view;
+}
+
 static const double kDSHostedMenuLevel = 10000020.0;
 static const float kDSHostedCamZoomMin = 1.0f;
 static const float kDSHostedCamZoomMax = 10.0f;
@@ -786,6 +803,10 @@ static UIButton *ds_hosted_minimap_step_button(NSString *symbolName,
     button.tag = tag;
     button.tintColor = UIColor.whiteColor;
     button.accessibilityLabel = accessibilityLabel;
+    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+    button.layer.cornerRadius = 9.0;
+    button.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    button.layer.borderWidth = 0.5;
     UIImage *image = [UIImage systemImageNamed:symbolName];
     if (image) {
         image = [image imageByApplyingSymbolConfiguration:
@@ -864,7 +885,12 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UISwitch *_autoSmiteObjectivesOnlySwitch;
     UILabel *_showEnemiesLabel;
     UISwitch *_showEnemiesSwitch;
-    UILabel *_statusLabel;
+    UILabel *_displaySectionLabel;
+    UILabel *_autoSectionLabel;
+    UILabel *_tuneSectionLabel;
+    UIView *_headerSeparator;
+    UIView *_sectionSeparator1;
+    UIView *_sectionSeparator2;
     UILabel *_zoomLabel;
     UISlider *_zoomSlider;
     UILabel *_zoomValueLabel;
@@ -900,15 +926,21 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [self.view addSubview:_contentView];
 
     _panelView = [[UIView alloc] initWithFrame:CGRectZero];
-    _panelView.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.72];
-    _panelView.layer.cornerRadius = 8.0;
-    _panelView.layer.masksToBounds = YES;
+    _panelView.backgroundColor = [UIColor colorWithRed:0.05 green:0.07
+                                                  blue:0.09 alpha:0.86];
+    _panelView.layer.cornerRadius = 14.0;
+    _panelView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
+    _panelView.layer.borderWidth = 0.5;
+    _panelView.layer.shadowColor = UIColor.blackColor.CGColor;
+    _panelView.layer.shadowOpacity = 0.45;
+    _panelView.layer.shadowRadius = 14.0;
+    _panelView.layer.shadowOffset = CGSizeMake(0.0, 6.0);
     [_contentView addSubview:_panelView];
 
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _titleLabel.text = @"LQ Tools";
+    _titleLabel.text = @"LQ TOOLS";
     _titleLabel.textColor = UIColor.whiteColor;
-    _titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    _titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightBold];
     _titleLabel.userInteractionEnabled = YES;
     UIPanGestureRecognizer *titlePan = [[UIPanGestureRecognizer alloc]
         initWithTarget:self action:@selector(dsMenuPanelPanned:)];
@@ -931,6 +963,19 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
            forControlEvents:UIControlEventTouchUpInside];
     [_panelView addSubview:_closeButton];
 
+    _headerSeparator = ds_hosted_separator();
+    [_panelView addSubview:_headerSeparator];
+    _displaySectionLabel = ds_hosted_section_label(@"HIỂN THỊ");
+    [_panelView addSubview:_displaySectionLabel];
+    _sectionSeparator1 = ds_hosted_separator();
+    [_panelView addSubview:_sectionSeparator1];
+    _autoSectionLabel = ds_hosted_section_label(@"TỰ ĐỘNG");
+    [_panelView addSubview:_autoSectionLabel];
+    _sectionSeparator2 = ds_hosted_separator();
+    [_panelView addSubview:_sectionSeparator2];
+    _tuneSectionLabel = ds_hosted_section_label(@"CAMERA & MAP");
+    [_panelView addSubview:_tuneSectionLabel];
+
     _enableLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _enableLabel.text = @"Cam Xa";
     _enableLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
@@ -938,7 +983,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [_panelView addSubview:_enableLabel];
 
     _enableSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _enableSwitch.onTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _enableSwitch.onTintColor = ds_hosted_menu_accent();
     _enableSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
     [_enableSwitch addTarget:self action:@selector(dsEnableSwitchChanged:)
             forControlEvents:UIControlEventValueChanged];
@@ -951,7 +996,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [_panelView addSubview:_autoSmiteLabel];
 
     _autoSmiteSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoSmiteSwitch.onTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _autoSmiteSwitch.onTintColor = ds_hosted_menu_accent();
     _autoSmiteSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
     [_autoSmiteSwitch addTarget:self action:@selector(dsAutoSmiteSwitchChanged:)
                  forControlEvents:UIControlEventValueChanged];
@@ -966,8 +1011,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [_panelView addSubview:_autoSmiteObjectivesOnlyLabel];
 
     _autoSmiteObjectivesOnlySwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoSmiteObjectivesOnlySwitch.onTintColor =
-        [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _autoSmiteObjectivesOnlySwitch.onTintColor = ds_hosted_menu_accent();
     _autoSmiteObjectivesOnlySwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
     [_autoSmiteObjectivesOnlySwitch
         addTarget:self
@@ -982,23 +1026,12 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [_panelView addSubview:_showEnemiesLabel];
 
     _showEnemiesSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _showEnemiesSwitch.onTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _showEnemiesSwitch.onTintColor = ds_hosted_menu_accent();
     _showEnemiesSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
     [_showEnemiesSwitch addTarget:self
                            action:@selector(dsShowEnemiesSwitchChanged:)
                  forControlEvents:UIControlEventValueChanged];
     [_panelView addSubview:_showEnemiesSwitch];
-
-    _statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _statusLabel.textColor = [UIColor colorWithWhite:0.72 alpha:1.0];
-    _statusLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.0
-                                                        weight:UIFontWeightRegular];
-    [_panelView addSubview:_statusLabel];
-    [NSTimer scheduledTimerWithTimeInterval:0.5
-                                     target:self
-                                   selector:@selector(dsRefreshStatus:)
-                                   userInfo:nil
-                                    repeats:YES];
 
     _zoomLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _zoomLabel.text = @"Zoom";
@@ -1010,7 +1043,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _zoomSlider.minimumValue = kDSHostedCamZoomMin;
     _zoomSlider.maximumValue = kDSHostedCamZoomMax;
     _zoomSlider.continuous = YES;
-    _zoomSlider.minimumTrackTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _zoomSlider.thumbTintColor = UIColor.whiteColor;
+    _zoomSlider.minimumTrackTintColor = ds_hosted_menu_accent();
     _zoomSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
     [_zoomSlider addTarget:self action:@selector(dsZoomSliderChanged:)
           forControlEvents:UIControlEventValueChanged];
@@ -1039,7 +1073,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _minimapXSlider.minimumValue = kDSHostedMinimapOffsetMin;
     _minimapXSlider.maximumValue = kDSHostedMinimapOffsetMax;
     _minimapXSlider.continuous = YES;
-    _minimapXSlider.minimumTrackTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _minimapXSlider.thumbTintColor = UIColor.whiteColor;
+    _minimapXSlider.minimumTrackTintColor = ds_hosted_menu_accent();
     _minimapXSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
     [_minimapXSlider addTarget:self action:@selector(dsMinimapOffsetChanged:)
                forControlEvents:UIControlEventValueChanged];
@@ -1075,7 +1110,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _minimapYSlider.minimumValue = kDSHostedMinimapOffsetMin;
     _minimapYSlider.maximumValue = kDSHostedMinimapOffsetMax;
     _minimapYSlider.continuous = YES;
-    _minimapYSlider.minimumTrackTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _minimapYSlider.thumbTintColor = UIColor.whiteColor;
+    _minimapYSlider.minimumTrackTintColor = ds_hosted_menu_accent();
     _minimapYSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
     [_minimapYSlider addTarget:self action:@selector(dsMinimapOffsetChanged:)
                forControlEvents:UIControlEventValueChanged];
@@ -1096,26 +1132,33 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
 
     _resetButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [_resetButton setTitle:@"Reset" forState:UIControlStateNormal];
-    [_resetButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [_resetButton setTitleColor:ds_hosted_menu_accent() forState:UIControlStateNormal];
     _resetButton.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    _resetButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
-    _resetButton.layer.cornerRadius = 8.0;
-    _resetButton.layer.masksToBounds = YES;
+    _resetButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
+    _resetButton.layer.cornerRadius = 10.0;
+    _resetButton.layer.borderColor = ds_hosted_menu_accent().CGColor;
+    _resetButton.layer.borderWidth = 1.0;
     [_resetButton addTarget:self action:@selector(dsResetTapped:) forControlEvents:UIControlEventTouchUpInside];
     [_panelView addSubview:_resetButton];
 
     _toggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _toggleButton.backgroundColor = [UIColor colorWithWhite:0.04 alpha:0.76];
+    _toggleButton.backgroundColor = [UIColor colorWithRed:0.05 green:0.07
+                                                    blue:0.09 alpha:0.88];
     _toggleButton.tintColor = UIColor.whiteColor;
-    _toggleButton.layer.cornerRadius = 3.0;
-    _toggleButton.layer.masksToBounds = YES;
+    _toggleButton.layer.cornerRadius = kDSHostedMenuButtonSize * 0.5;
+    _toggleButton.layer.borderColor = ds_hosted_menu_accent().CGColor;
+    _toggleButton.layer.borderWidth = 1.5;
+    _toggleButton.layer.shadowColor = UIColor.blackColor.CGColor;
+    _toggleButton.layer.shadowOpacity = 0.5;
+    _toggleButton.layer.shadowRadius = 8.0;
+    _toggleButton.layer.shadowOffset = CGSizeMake(0.0, 3.0);
     UIImage *image = ds_hosted_menu_toggle_image();
     if (image) {
         [_toggleButton setImage:image forState:UIControlStateNormal];
     } else {
-        [_toggleButton setTitle:@"CAM" forState:UIControlStateNormal];
-        [_toggleButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        _toggleButton.titleLabel.font = [UIFont systemFontOfSize:4.0 weight:UIFontWeightBold];
+        [_toggleButton setTitle:@"LQ" forState:UIControlStateNormal];
+        [_toggleButton setTitleColor:ds_hosted_menu_accent() forState:UIControlStateNormal];
+        _toggleButton.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
     }
     [_toggleButton addTarget:self action:@selector(dsToggleTapped:) forControlEvents:UIControlEventTouchUpInside];
     UIPanGestureRecognizer *menuPan = [[UIPanGestureRecognizer alloc]
@@ -1197,8 +1240,10 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     CGRect bounds = _contentView.bounds;
     CGFloat boundsW = CGRectGetWidth(bounds);
     CGFloat panelW = MIN((CGFloat)300.0, MAX((CGFloat)250.0, boundsW - 28.0));
-    CGFloat panelH = 316.0;
     CGFloat boundsH = CGRectGetHeight(bounds);
+    CGFloat panelH = MIN((CGFloat)390.0, MAX((CGFloat)300.0, boundsH - 20.0));
+    CGFloat scale = panelH / 390.0;
+    CGFloat (^sy)(CGFloat) = ^(CGFloat value) { return value * scale; };
     CGFloat defaultPanelY = MIN((CGFloat)82.0,
         MAX((CGFloat)10.0, boundsH - panelH - 10.0));
     CGPoint buttonAnchor = _hasButtonAnchor
@@ -1234,38 +1279,45 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     CGFloat panelY = panelAnchor.y - panelH * 0.5;
     _panelView.frame = CGRectMake(panelX, panelY, panelW, panelH);
     CGRect panelBounds = _panelView.bounds;
-    _titleLabel.frame = CGRectMake(13.0, 8.0,
-                                   CGRectGetWidth(panelBounds) - 58.0, 26.0);
-    _closeButton.frame = CGRectMake(CGRectGetWidth(panelBounds) - 40.0, 4.0,
-                                    34.0, 34.0);
-    _enableLabel.frame = CGRectMake(13.0, 42.0, 90.0, 20.0);
-    _enableSwitch.frame = CGRectMake(CGRectGetWidth(panelBounds) - 62.0, 37.0, 51.0, 31.0);
-    _autoSmiteLabel.frame = CGRectMake(13.0, 73.0, 90.0, 20.0);
-    _autoSmiteSwitch.frame = CGRectMake(CGRectGetWidth(panelBounds) - 62.0, 68.0, 51.0, 31.0);
-    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(13.0, 104.0, 110.0, 20.0);
-    _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(
-        CGRectGetWidth(panelBounds) - 62.0, 99.0, 51.0, 31.0);
-    _showEnemiesLabel.frame = CGRectMake(13.0, 135.0, 90.0, 20.0);
-    _showEnemiesSwitch.frame = CGRectMake(
-        CGRectGetWidth(panelBounds) - 62.0, 130.0, 51.0, 31.0);
-    _statusLabel.frame = CGRectMake(13.0, CGRectGetHeight(panelBounds) - 60.0,
-                                    CGRectGetWidth(panelBounds) - 26.0, 20.0);
-    _zoomLabel.frame = CGRectMake(13.0, 167.0, 52.0, 20.0);
-    _zoomValueLabel.frame = CGRectMake(CGRectGetWidth(panelBounds) - 58.0, 167.0, 46.0, 20.0);
-    _zoomSlider.frame = CGRectMake(66.0, 164.0, CGRectGetWidth(panelBounds) - 132.0, 26.0);
     CGFloat panelWidth = CGRectGetWidth(panelBounds);
-    _minimapXLabel.frame = CGRectMake(13.0, 199.0, 42.0, 20.0);
-    _minimapXMinusButton.frame = CGRectMake(57.0, 195.0, 28.0, 28.0);
-    _minimapXSlider.frame = CGRectMake(89.0, 196.0, panelWidth - 168.0, 26.0);
-    _minimapXPlusButton.frame = CGRectMake(panelWidth - 75.0, 195.0, 28.0, 28.0);
-    _minimapXValueLabel.frame = CGRectMake(panelWidth - 44.0, 199.0, 34.0, 20.0);
-    _minimapYLabel.frame = CGRectMake(13.0, 231.0, 42.0, 20.0);
-    _minimapYMinusButton.frame = CGRectMake(57.0, 227.0, 28.0, 28.0);
-    _minimapYSlider.frame = CGRectMake(89.0, 228.0, panelWidth - 168.0, 26.0);
-    _minimapYPlusButton.frame = CGRectMake(panelWidth - 75.0, 227.0, 28.0, 28.0);
-    _minimapYValueLabel.frame = CGRectMake(panelWidth - 44.0, 231.0, 34.0, 20.0);
-    _resetButton.frame = CGRectMake(13.0, CGRectGetHeight(panelBounds) - 36.0,
-                                    CGRectGetWidth(panelBounds) - 26.0, 27.0);
+    _titleLabel.frame = CGRectMake(14.0, sy(9.0), panelWidth - 58.0, sy(24.0));
+    _closeButton.frame = CGRectMake(panelWidth - 42.0, sy(5.0), 34.0, 34.0);
+    _headerSeparator.frame = CGRectMake(14.0, sy(40.0), panelWidth - 28.0, 1.0);
+
+    _displaySectionLabel.frame = CGRectMake(15.0, sy(47.0), panelWidth - 30.0, sy(14.0));
+    _showEnemiesLabel.frame = CGRectMake(15.0, sy(70.0), 120.0, sy(20.0));
+    _showEnemiesSwitch.frame = CGRectMake(panelWidth - 62.0, sy(66.0), 51.0, 31.0);
+    _enableLabel.frame = CGRectMake(15.0, sy(102.0), 120.0, sy(20.0));
+    _enableSwitch.frame = CGRectMake(panelWidth - 62.0, sy(98.0), 51.0, 31.0);
+    _sectionSeparator1.frame = CGRectMake(14.0, sy(134.0), panelWidth - 28.0, 1.0);
+
+    _autoSectionLabel.frame = CGRectMake(15.0, sy(141.0), panelWidth - 30.0, sy(14.0));
+    _autoSmiteLabel.frame = CGRectMake(15.0, sy(164.0), 120.0, sy(20.0));
+    _autoSmiteSwitch.frame = CGRectMake(panelWidth - 62.0, sy(160.0), 51.0, 31.0);
+    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(15.0, sy(196.0), 140.0, sy(20.0));
+    _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(
+        panelWidth - 62.0, sy(192.0), 51.0, 31.0);
+    _sectionSeparator2.frame = CGRectMake(14.0, sy(228.0), panelWidth - 28.0, 1.0);
+
+    _tuneSectionLabel.frame = CGRectMake(15.0, sy(235.0), panelWidth - 30.0, sy(14.0));
+    _zoomLabel.frame = CGRectMake(15.0, sy(256.0), 46.0, sy(18.0));
+    _zoomValueLabel.frame = CGRectMake(panelWidth - 58.0, sy(256.0), 44.0, sy(18.0));
+    _zoomSlider.frame = CGRectMake(64.0, sy(253.0), panelWidth - 128.0, sy(24.0));
+
+    _minimapXLabel.frame = CGRectMake(15.0, sy(286.0), 38.0, sy(18.0));
+    _minimapXMinusButton.frame = CGRectMake(54.0, sy(283.0), 26.0, sy(26.0));
+    _minimapXSlider.frame = CGRectMake(84.0, sy(284.0), panelWidth - 156.0, sy(24.0));
+    _minimapXPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(283.0), 26.0, sy(26.0));
+    _minimapXValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(286.0), 24.0, sy(18.0));
+
+    _minimapYLabel.frame = CGRectMake(15.0, sy(318.0), 38.0, sy(18.0));
+    _minimapYMinusButton.frame = CGRectMake(54.0, sy(315.0), 26.0, sy(26.0));
+    _minimapYSlider.frame = CGRectMake(84.0, sy(316.0), panelWidth - 156.0, sy(24.0));
+    _minimapYPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(315.0), 26.0, sy(26.0));
+    _minimapYValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(318.0), 24.0, sy(18.0));
+
+    _resetButton.frame = CGRectMake(14.0, panelH - sy(44.0),
+                                    panelWidth - 28.0, sy(30.0));
 }
 
 - (void)dsToggleTapped:(UIButton *)sender {
@@ -1387,19 +1439,6 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     // Repaint immediately with the current live source; waiting for the next
     // reader snapshot made the switch look unresponsive.
     if (NSThread.isMainThread) ds_hosted_apply_lq();
-}
-
-- (void)dsRefreshStatus:(NSTimer *)timer {
-    (void)timer;
-    BOOL on = ds_lq_show_enemies_enabled();
-    BOOL source = ds_lq_has_render_source();
-    int count = ds_lq_debug_enemy_count();
-    int listOK = 0, roots = 0, sight = -1, camera = 0;
-    ds_lq_debug_state(&listOK, &roots, &sight, &camera);
-    _statusLabel.text = [NSString stringWithFormat:
-        @"E:%@ S:%@ N:%d L:%d R:%d V:%d C:%d",
-        on ? @"ON" : @"OFF", source ? @"OK" : @"--", count,
-        listOK, roots, sight, camera];
 }
 
 - (void)dsZoomSliderChanged:(UISlider *)sender {
