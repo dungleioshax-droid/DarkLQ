@@ -1739,6 +1739,11 @@ static CGFloat g_hostedPortraitNotchHeight = 0.0;
 // visibility inside a disabled-actions transaction.
 static UIImageView *g_hostedLQHeroViews[5] = {};
 static UIImageView *g_hostedLQMinimapViews[5] = {};
+// Keep the last good marker for a short grace window so transient geometry
+// misses cannot make the minimap ESP blink off for a frame.
+static CGPoint g_hostedLQHeroLastMinimapPositions[5] = {};
+static BOOL g_hostedLQHeroHasMinimapPosition[5] = {};
+static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CATextLayer *g_hostedLQHealthLabels[5] = {};
 static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
@@ -2235,6 +2240,7 @@ static void ds_hosted_lq_hide_all(void) {
         if (view && !view.hidden) view.hidden = YES;
         UIImageView *minimapView = g_hostedLQMinimapViews[i];
         if (minimapView && !minimapView.hidden) minimapView.hidden = YES;
+        g_hostedLQHeroHasMinimapPosition[i] = NO;
         UIImageView *statusView = g_hostedLQStatusHeroViews[i];
         if (statusView && !statusView.hidden) statusView.hidden = YES;
         if (g_hostedLQHealthLabels[i])
@@ -2601,16 +2607,36 @@ static void ds_hosted_apply_lq(void) {
             CGPointMake(landscapeLeftInset,
                         minimapLayout.valid ? minimapLayout.baseCenter.y : 1.0),
             width, height, statusView == nil || statusView.image == nil);
-        CGFloat minimapX = minimapLayout.markerCenter.x +
-                           hero.minimapX * minimapLayout.scaleX;
-        CGFloat minimapY = minimapLayout.markerCenter.y +
-                           hero.minimapY * minimapLayout.scaleY;
-        BOOL minimapHidden = !minimapLayout.valid || !hero.minimapValid ||
-                             !minimapView ||
-                             minimapView.image == nil ||
-                             minimapX < 0.0 || minimapX > width ||
-                             minimapY < 0.0 || minimapY > height;
-        if (!minimapHidden) {
+        if (identityChanged) g_hostedLQHeroHasMinimapPosition[slot] = NO;
+        CGFloat minimapX = 0.0, minimapY = 0.0;
+        BOOL freshMinimap = minimapLayout.valid && hero.minimapValid &&
+                            minimapView && minimapView.image != nil;
+        if (freshMinimap) {
+            minimapX = minimapLayout.markerCenter.x +
+                       hero.minimapX * minimapLayout.scaleX;
+            minimapY = minimapLayout.markerCenter.y +
+                       hero.minimapY * minimapLayout.scaleY;
+            freshMinimap = minimapX >= 0.0 && minimapX <= width &&
+                           minimapY >= 0.0 && minimapY <= height;
+        }
+        if (freshMinimap) {
+            g_hostedLQHeroLastMinimapPositions[slot] =
+                CGPointMake(minimapX, minimapY);
+            g_hostedLQHeroHasMinimapPosition[slot] = YES;
+            g_hostedLQHeroMinimapLastSeen[slot] = g_hostedLQRenderSequence;
+        }
+        // Hold the last good marker for up to ~1s of missed geometry instead
+        // of blinking off between reader passes.
+        BOOL heldMinimap = !freshMinimap &&
+            g_hostedLQHeroHasMinimapPosition[slot] &&
+            (g_hostedLQRenderSequence -
+                g_hostedLQHeroMinimapLastSeen[slot]) <= 60;
+        if (heldMinimap) {
+            minimapX = g_hostedLQHeroLastMinimapPositions[slot].x;
+            minimapY = g_hostedLQHeroLastMinimapPositions[slot].y;
+        }
+        BOOL minimapHidden = !freshMinimap && !heldMinimap;
+        if (!minimapHidden && minimapView) {
             CGFloat minimapIconSize =
                 ds_hosted_lq_minimap_icon_size(height);
             minimapView.frame = CGRectMake(
@@ -2635,6 +2661,7 @@ static void ds_hosted_apply_lq(void) {
         }
         if (!touched[i] && g_hostedLQMinimapViews[i])
             g_hostedLQMinimapViews[i].hidden = YES;
+        if (!touched[i]) g_hostedLQHeroHasMinimapPosition[i] = NO;
         if (!touched[i] && g_hostedLQStatusHeroViews[i])
             g_hostedLQStatusHeroViews[i].hidden = YES;
         if (!touched[i] && g_hostedLQUltimateDiamonds[i])
