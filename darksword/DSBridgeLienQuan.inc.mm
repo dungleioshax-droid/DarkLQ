@@ -248,6 +248,11 @@ static_assert(kDSLienQuanActorRootForwardOffset -
                   kDSLienQuanActorRootLocationOffset ==
               offsetof(DSLQActorMotion, forward),
               "LActorRoot motion fields are no longer contiguous");
+// A hero field block must reach from ActorMeta through the end of _forward.
+// The old fixed 0x84 buffer overflowed once _location moved to 0xE0.
+static const size_t kDSLienQuanActorFieldsSize =
+    kDSLienQuanActorRootLocationOffset - kDSLienQuanActorRootMetaOffset +
+    sizeof(DSLQActorMotion);
 
 typedef struct {
     int32_t decrypt;
@@ -1764,7 +1769,7 @@ static bool ds_lq_read_hero_root_candidate(
     DSLienQuanActorMeta *metaOut);
 static bool ds_lq_location_valid(const DSLienQuanVInt3 *location);
 
-static bool ds_lq_parse_hero_fields(const uint8_t fields[0x84],
+static bool ds_lq_parse_hero_fields(const uint8_t fields[kDSLienQuanActorFieldsSize],
                                     DSLienQuanVInt3 *locationOut,
                                     DSLienQuanActorMeta *metaOut) {
     if (!fields) return false;
@@ -1787,7 +1792,7 @@ static bool ds_lq_read_hero_fields_exact(
     uint64_t actor, DSLienQuanVInt3 *locationOut,
     DSLienQuanActorMeta *metaOut) {
     if (!ds_lq_valid(actor)) return false;
-    uint8_t fields[0x84] = {};
+    uint8_t fields[kDSLienQuanActorFieldsSize] = {};
     if (!ds_lq_read(actor + kDSLienQuanActorRootMetaOffset,
                     fields, sizeof(fields))) return false;
     return ds_lq_parse_hero_fields(fields, locationOut, metaOut);
@@ -4789,7 +4794,7 @@ static void ds_lq_tick(void) {
             slots, (size_t)limit * kDSLienQuanHeroElementStride);
         if (slotsRead) {
             uint64_t actors[kDSLQMaxHeroes] = {};
-            uint8_t fields[kDSLQMaxHeroes][0x84] = {};
+            uint8_t fields[kDSLQMaxHeroes][kDSLienQuanActorFieldsSize] = {};
             DSDebugReadRange ranges[kDSLQMaxHeroes] = {};
             int rangeCount = 0;
             for (int i = 0; i < limit; i++) {
