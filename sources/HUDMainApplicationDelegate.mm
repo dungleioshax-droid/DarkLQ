@@ -15,6 +15,7 @@
 
 #import "../imgui/imgui.h"
 #import "../imgui/imgui_impl_metal.h"
+#import "../darksword/DSLQImGuiBridge.h"
 
 #pragma mark - Touch-capable MTK view
 
@@ -45,9 +46,82 @@
 #pragma mark - ImGui frame hook (implemented with the LQ reader later)
 
 extern "C" void DSLQ_DrawImGuiFrame(void) {
-    ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_Once);
-    ImGui::Begin("LQ ImGui");
-    ImGui::TextUnformatted("ImGui HUD ready");
+    ImGuiIO &io = ImGui::GetIO();
+
+#pragma mark - ESP on the background draw list
+
+    if (DSLQImGuiGetToggle(DSLQ_TOGGLE_SHOW_ENEMIES)) {
+        ImDrawList *draw = ImGui::GetBackgroundDrawList();
+        DSLQImGuiHero heroes[5] = {};
+        int heroCount = DSLQImGuiCopyHeroes(heroes, 5);
+        for (int i = 0; i < heroCount; i++) {
+            const DSLQImGuiHero &hero = heroes[i];
+            if (!hero.visible || hero.u < 0.0f || hero.u > 1.0f ||
+                hero.v < 0.0f || hero.v > 1.0f) continue;
+            ImVec2 center(hero.u * io.DisplaySize.x, hero.v * io.DisplaySize.y);
+            ImColor color = hero.hpSampleValid && hero.hp < 1500
+                ? ImColor(255, 90, 90, 240) : ImColor(38, 188, 156, 240);
+            draw->AddCircle(center, 12.0f, color, 20, 2.0f);
+            draw->AddCircleFilled(center, 3.0f, color, 12);
+            if (hero.hpSampleValid) {
+                char hp[24] = {};
+                snprintf(hp, sizeof(hp), "%d", hero.hp);
+                draw->AddText(ImVec2(center.x + 14.0f, center.y - 8.0f),
+                              color, hp);
+            }
+        }
+
+        DSLQImGuiMonster monsters[64] = {};
+        int monsterCount = DSLQImGuiCopyMonsters(monsters, 64);
+        for (int i = 0; i < monsterCount; i++) {
+            const DSLQImGuiMonster &monster = monsters[i];
+            if (!monster.visible || monster.u < 0.0f || monster.u > 1.0f ||
+                monster.v < 0.0f || monster.v > 1.0f) continue;
+            ImVec2 center(monster.u * io.DisplaySize.x,
+                          monster.v * io.DisplaySize.y);
+            ImGui::GetBackgroundDrawList()->AddCircle(
+                center, 5.0f, ImColor(255, 170, 60, 220), 12, 1.5f);
+        }
+    }
+
+#pragma mark - Floating menu
+
+    ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_Once);
+    ImGui::SetNextWindowSize(ImVec2(300.0f, 0.0f), ImGuiCond_Once);
+    ImGui::Begin("LQ Tools", nullptr,
+                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
+
+    if (ImGui::CollapsingHeader("Hiển thị", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool show = DSLQImGuiGetToggle(DSLQ_TOGGLE_SHOW_ENEMIES);
+        if (ImGui::Checkbox("Hiện Địch", &show))
+            DSLQImGuiSetToggle(DSLQ_TOGGLE_SHOW_ENEMIES, show);
+        bool zoomOn = DSLQImGuiGetToggle(DSLQ_TOGGLE_CAM_ZOOM);
+        if (ImGui::Checkbox("Cam Xa", &zoomOn))
+            DSLQImGuiSetToggle(DSLQ_TOGGLE_CAM_ZOOM, zoomOn);
+    }
+
+    if (ImGui::CollapsingHeader("Tự động", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool smite = DSLQImGuiGetToggle(DSLQ_TOGGLE_AUTO_SMITE);
+        if (ImGui::Checkbox("Auto TT", &smite))
+            DSLQImGuiSetToggle(DSLQ_TOGGLE_AUTO_SMITE, smite);
+        bool objectives = DSLQImGuiGetToggle(DSLQ_TOGGLE_AUTO_SMITE_OBJECTIVES);
+        if (ImGui::Checkbox("Chỉ Rồng/Tà", &objectives))
+            DSLQImGuiSetToggle(DSLQ_TOGGLE_AUTO_SMITE_OBJECTIVES, objectives);
+    }
+
+    if (ImGui::CollapsingHeader("Camera & Map", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float zoom = DSLQImGuiGetZoom();
+        if (ImGui::SliderFloat("Zoom", &zoom, 1.0f, 10.0f, "%.2f"))
+            DSLQImGuiSetZoom(true, zoom);
+
+        float mx = 0.0f, my = 0.0f;
+        DSLQImGuiGetMinimapOffset(&mx, &my);
+        if (ImGui::SliderFloat("Map X", &mx, -200.0f, 200.0f, "%.0f") ||
+            ImGui::SliderFloat("Map Y", &my, -200.0f, 200.0f, "%.0f"))
+            DSLQImGuiSetMinimapOffset(mx, my);
+    }
+
+    if (ImGui::Button("Reset", ImVec2(-1.0f, 0.0f))) DSLQImGuiReset();
     ImGui::End();
 }
 

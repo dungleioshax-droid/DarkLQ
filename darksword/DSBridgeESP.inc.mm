@@ -3012,6 +3012,11 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
 }
 
 static void ds_hosted_overlay_frame(void) {
+    // Menu and ESP are now drawn by the ImGui HUD in the app process. Keep
+    // the reader ticking, but stop publishing UIKit snapshots to SpringBoard.
+    ds_lq_tick();
+    return;
+
     ds_hosted_menu_ensure();
     if (!g_hostedLayerReady.load(std::memory_order_acquire)) {
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();

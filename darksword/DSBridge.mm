@@ -934,6 +934,88 @@ static void ds_lq_overlay_reset(void);
 #include "DSBridgeESP.inc.mm"
 #include "DSBridgeLienQuan.inc.mm"
 
+#pragma mark - C bridge for the ImGui HUD (same process as the reader)
+
+#include "DSLQImGuiBridge.h"
+
+bool DSLQImGuiGetToggle(int which) {
+    switch (which) {
+        case DSLQ_TOGGLE_SHOW_ENEMIES:
+            return ds_lq_show_enemies_enabled();
+        case DSLQ_TOGGLE_CAM_ZOOM:
+            return ds_lq_camera_zoom_enabled();
+        case DSLQ_TOGGLE_AUTO_SMITE:
+            return g_dslqAutoSmiteEnabled.load(std::memory_order_acquire);
+        case DSLQ_TOGGLE_AUTO_SMITE_OBJECTIVES:
+            return g_dslqAutoSmiteObjectivesOnly.load(std::memory_order_acquire);
+        default:
+            return false;
+    }
+}
+
+void DSLQImGuiSetToggle(int which, bool value) {
+    switch (which) {
+        case DSLQ_TOGGLE_SHOW_ENEMIES:
+            ds_lq_show_enemies_set(value);
+            break;
+        case DSLQ_TOGGLE_CAM_ZOOM:
+            ds_lq_camera_zoom_set(value, ds_lq_camera_zoom_value());
+            break;
+        case DSLQ_TOGGLE_AUTO_SMITE:
+            ds_lq_auto_smite_set(value);
+            break;
+        case DSLQ_TOGGLE_AUTO_SMITE_OBJECTIVES:
+            ds_lq_auto_smite_objectives_only_set(value);
+            break;
+        default:
+            break;
+    }
+}
+
+float DSLQImGuiGetZoom(void) {
+    return ds_lq_camera_zoom_value();
+}
+
+void DSLQImGuiSetZoom(bool enabled, float value) {
+    ds_lq_camera_zoom_set(enabled, value);
+}
+
+void DSLQImGuiGetMinimapOffset(float *x, float *y) {
+    CGPoint offset = ds_hosted_minimap_offset();
+    if (x) *x = (float)offset.x;
+    if (y) *y = (float)offset.y;
+}
+
+void DSLQImGuiSetMinimapOffset(float x, float y) {
+    ds_hosted_minimap_set_offset(CGPointMake(x, y));
+}
+
+void DSLQImGuiReset(void) {
+    ds_lq_show_enemies_set(true);
+    ds_lq_camera_zoom_set(false, 1.0f);
+    ds_lq_auto_smite_set(false);
+    ds_lq_auto_smite_objectives_only_set(false);
+    ds_hosted_minimap_set_offset(CGPointZero);
+}
+
+int DSLQImGuiCopyHeroes(DSLQImGuiHero *out, int max) {
+    if (!out || max <= 0) return 0;
+    DSLQProjectedHero *dst = reinterpret_cast<DSLQProjectedHero *>(out);
+    uint64_t epoch = 0;
+    int count = ds_lq_copy_projected_heroes(dst, &epoch);
+    if (count < 0) return 0;
+    return MIN(count, max);
+}
+
+int DSLQImGuiCopyMonsters(DSLQImGuiMonster *out, int max) {
+    if (!out || max <= 0) return 0;
+    DSLQProjectedMonster *dst = reinterpret_cast<DSLQProjectedMonster *>(out);
+    uint64_t epoch = 0;
+    int count = ds_lq_copy_projected_monsters(dst, &epoch);
+    if (count < 0) return 0;
+    return MIN(count, max);
+}
+
 // The HUD lives in its own UIWindow anchored to SBMainWorkspace.mainWindowScene
 // Adding to whatever keyWindow we can find is
 // unreliable — that window may be hidden, tiny, or off-screen.
