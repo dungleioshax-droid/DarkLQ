@@ -4442,10 +4442,10 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                minimap.formCameraViewport,
                sizeof(out[i].minimapFormCameraViewport));
         out[i].minimapRoomType = minimap.roomType;
-        if (sightSampleValid[i] && sightVisible[i]) {
-            out[i].minimapValid = false;
-            continue;
-        }
+        // "Hiện Địch" must show every tracked enemy, including ones the game
+        // already considers visible; the old code hid exactly those icons.
+        (void)sightSampleValid;
+        (void)sightVisible;
         float u = 0.0f;
         float v = 0.0f;
         if (!ds_lq_project_combined(
