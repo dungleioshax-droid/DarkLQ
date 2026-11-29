@@ -212,6 +212,9 @@ static float g_dslqCamZoomExtraWritten = NAN;
 static float g_dslqCamZoomExtraContribution = 0.0f;
 static std::atomic<bool> g_dslqAutoSmiteEnabled(false);
 static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
+// "Hiện Địch" master switch for the hosted overlay (on by default so older
+// installs keep their ESP behaviour until the user turns it off).
+static std::atomic<bool> g_dslqShowEnemiesEnabled(true);
 static bool g_dslqAutoSmiteLoadedDefaults = false;
 static bool g_dslqAutoSmiteWasEnabled = false;
 static uint64_t g_dslqAutoSmitePool = 0;
@@ -1190,6 +1193,25 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled) {
     g_dslqAutoSmiteObjectivesOnly.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults
         setBool:enabled forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
+}
+
+static bool ds_lq_show_enemies_enabled(void) {
+    static bool loadedDefaults = false;
+    if (!loadedDefaults) {
+        loadedDefaults = true;
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        id stored = [defaults objectForKey:kDSHostedShowEnemiesEnabledKey];
+        bool enabled = stored
+            ? [defaults boolForKey:kDSHostedShowEnemiesEnabledKey] : true;
+        g_dslqShowEnemiesEnabled.store(enabled, std::memory_order_release);
+    }
+    return g_dslqShowEnemiesEnabled.load(std::memory_order_acquire);
+}
+
+static void ds_lq_show_enemies_set(bool enabled) {
+    g_dslqShowEnemiesEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults setBool:enabled
+                                         forKey:kDSHostedShowEnemiesEnabledKey];
 }
 
 static float ds_lq_camera_zoom_value(void) {

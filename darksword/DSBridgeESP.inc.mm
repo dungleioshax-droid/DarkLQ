@@ -688,8 +688,11 @@ static float ds_lq_camera_zoom_value(void);
 static void ds_lq_camera_zoom_set(bool enabled, float value);
 static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
+static bool ds_lq_show_enemies_enabled(void);
+static void ds_lq_show_enemies_set(bool enabled);
 
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
+static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
 static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
@@ -855,6 +858,8 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UISwitch *_autoSmiteSwitch;
     UILabel *_autoSmiteObjectivesOnlyLabel;
     UISwitch *_autoSmiteObjectivesOnlySwitch;
+    UILabel *_showEnemiesLabel;
+    UISwitch *_showEnemiesSwitch;
     UILabel *_zoomLabel;
     UISlider *_zoomSlider;
     UILabel *_zoomValueLabel;
@@ -964,6 +969,20 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
            action:@selector(dsAutoSmiteObjectivesOnlySwitchChanged:)
  forControlEvents:UIControlEventValueChanged];
     [_panelView addSubview:_autoSmiteObjectivesOnlySwitch];
+
+    _showEnemiesLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _showEnemiesLabel.text = @"Hiện Địch";
+    _showEnemiesLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
+    _showEnemiesLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    [_panelView addSubview:_showEnemiesLabel];
+
+    _showEnemiesSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
+    _showEnemiesSwitch.onTintColor = [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0 alpha:1.0];
+    _showEnemiesSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [_showEnemiesSwitch addTarget:self
+                           action:@selector(dsShowEnemiesSwitchChanged:)
+                 forControlEvents:UIControlEventValueChanged];
+    [_panelView addSubview:_showEnemiesSwitch];
 
     _zoomLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _zoomLabel.text = @"Zoom";
@@ -1096,6 +1115,11 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _autoSmiteSwitch.on = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     _autoSmiteObjectivesOnlySwitch.on =
         [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
+    // Existing installs pre-date this switch: keep enemy ESP on by default.
+    if (![defaults objectForKey:kDSHostedShowEnemiesEnabledKey]) {
+        [defaults setBool:YES forKey:kDSHostedShowEnemiesEnabledKey];
+    }
+    _showEnemiesSwitch.on = [defaults boolForKey:kDSHostedShowEnemiesEnabledKey];
     id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
     id storedAnchorX = [defaults objectForKey:kDSHostedMenuAnchorXKey];
     id storedAnchorY = [defaults objectForKey:kDSHostedMenuAnchorYKey];
@@ -1157,7 +1181,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     CGRect bounds = _contentView.bounds;
     CGFloat boundsW = CGRectGetWidth(bounds);
     CGFloat panelW = MIN((CGFloat)300.0, MAX((CGFloat)250.0, boundsW - 28.0));
-    CGFloat panelH = 284.0;
+    CGFloat panelH = 316.0;
     CGFloat boundsH = CGRectGetHeight(bounds);
     CGFloat defaultPanelY = MIN((CGFloat)82.0,
         MAX((CGFloat)10.0, boundsH - panelH - 10.0));
@@ -1205,20 +1229,23 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(13.0, 104.0, 110.0, 20.0);
     _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(
         CGRectGetWidth(panelBounds) - 62.0, 99.0, 51.0, 31.0);
-    _zoomLabel.frame = CGRectMake(13.0, 136.0, 52.0, 20.0);
-    _zoomValueLabel.frame = CGRectMake(CGRectGetWidth(panelBounds) - 58.0, 136.0, 46.0, 20.0);
-    _zoomSlider.frame = CGRectMake(66.0, 133.0, CGRectGetWidth(panelBounds) - 132.0, 26.0);
+    _showEnemiesLabel.frame = CGRectMake(13.0, 135.0, 90.0, 20.0);
+    _showEnemiesSwitch.frame = CGRectMake(
+        CGRectGetWidth(panelBounds) - 62.0, 130.0, 51.0, 31.0);
+    _zoomLabel.frame = CGRectMake(13.0, 167.0, 52.0, 20.0);
+    _zoomValueLabel.frame = CGRectMake(CGRectGetWidth(panelBounds) - 58.0, 167.0, 46.0, 20.0);
+    _zoomSlider.frame = CGRectMake(66.0, 164.0, CGRectGetWidth(panelBounds) - 132.0, 26.0);
     CGFloat panelWidth = CGRectGetWidth(panelBounds);
-    _minimapXLabel.frame = CGRectMake(13.0, 168.0, 42.0, 20.0);
-    _minimapXMinusButton.frame = CGRectMake(57.0, 164.0, 28.0, 28.0);
-    _minimapXSlider.frame = CGRectMake(89.0, 165.0, panelWidth - 168.0, 26.0);
-    _minimapXPlusButton.frame = CGRectMake(panelWidth - 75.0, 164.0, 28.0, 28.0);
-    _minimapXValueLabel.frame = CGRectMake(panelWidth - 44.0, 168.0, 34.0, 20.0);
-    _minimapYLabel.frame = CGRectMake(13.0, 200.0, 42.0, 20.0);
-    _minimapYMinusButton.frame = CGRectMake(57.0, 196.0, 28.0, 28.0);
-    _minimapYSlider.frame = CGRectMake(89.0, 197.0, panelWidth - 168.0, 26.0);
-    _minimapYPlusButton.frame = CGRectMake(panelWidth - 75.0, 196.0, 28.0, 28.0);
-    _minimapYValueLabel.frame = CGRectMake(panelWidth - 44.0, 200.0, 34.0, 20.0);
+    _minimapXLabel.frame = CGRectMake(13.0, 199.0, 42.0, 20.0);
+    _minimapXMinusButton.frame = CGRectMake(57.0, 195.0, 28.0, 28.0);
+    _minimapXSlider.frame = CGRectMake(89.0, 196.0, panelWidth - 168.0, 26.0);
+    _minimapXPlusButton.frame = CGRectMake(panelWidth - 75.0, 195.0, 28.0, 28.0);
+    _minimapXValueLabel.frame = CGRectMake(panelWidth - 44.0, 199.0, 34.0, 20.0);
+    _minimapYLabel.frame = CGRectMake(13.0, 231.0, 42.0, 20.0);
+    _minimapYMinusButton.frame = CGRectMake(57.0, 227.0, 28.0, 28.0);
+    _minimapYSlider.frame = CGRectMake(89.0, 228.0, panelWidth - 168.0, 26.0);
+    _minimapYPlusButton.frame = CGRectMake(panelWidth - 75.0, 227.0, 28.0, 28.0);
+    _minimapYValueLabel.frame = CGRectMake(panelWidth - 44.0, 231.0, 34.0, 20.0);
     _resetButton.frame = CGRectMake(13.0, CGRectGetHeight(panelBounds) - 36.0,
                                     CGRectGetWidth(panelBounds) - 26.0, 27.0);
 }
@@ -1337,6 +1364,10 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     ds_lq_auto_smite_objectives_only_set(sender.on);
 }
 
+- (void)dsShowEnemiesSwitchChanged:(UISwitch *)sender {
+    ds_lq_show_enemies_set(sender.on);
+}
+
 - (void)dsZoomSliderChanged:(UISlider *)sender {
     // Moving the slider is an explicit request to use camera zoom. Keeping the
     // switch off here made every slider event restore the stock value.
@@ -1388,12 +1419,14 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _enableSwitch.on = NO;
     _autoSmiteSwitch.on = NO;
     _autoSmiteObjectivesOnlySwitch.on = NO;
+    _showEnemiesSwitch.on = YES;
     [_zoomSlider setValue:1.0f animated:YES];
     [_minimapXSlider setValue:0.0f animated:YES];
     [_minimapYSlider setValue:0.0f animated:YES];
     ds_lq_camera_zoom_set(false, 1.0f);
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
+    ds_lq_show_enemies_set(true);
     ds_hosted_minimap_set_offset(CGPointZero);
     [self dsUpdateValueLabel];
 }
@@ -2300,6 +2333,10 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
 // edges instead of compacting all following heroes into different slots.
 static void ds_hosted_apply_lq(void) {
     if (!g_hostedLayer) return;
+    if (!ds_lq_show_enemies_enabled()) {
+        ds_hosted_lq_hide_all();
+        return;
+    }
     UIInterfaceOrientation orientation = ds_active_orientation();
     if (!UIInterfaceOrientationIsLandscape(orientation)) {
         ds_hosted_lq_hide_all();
