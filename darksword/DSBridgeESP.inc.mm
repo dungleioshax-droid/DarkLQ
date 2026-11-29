@@ -692,6 +692,7 @@ static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_has_render_source(void);
 static int ds_lq_debug_enemy_count(void);
+static void ds_lq_debug_state(int *listOK, int *roots, int *sight, int *camera);
 static void ds_hosted_apply_lq(void);
 
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
@@ -1393,9 +1394,12 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     BOOL on = ds_lq_show_enemies_enabled();
     BOOL source = ds_lq_has_render_source();
     int count = ds_lq_debug_enemy_count();
+    int listOK = 0, roots = 0, sight = -1, camera = 0;
+    ds_lq_debug_state(&listOK, &roots, &sight, &camera);
     _statusLabel.text = [NSString stringWithFormat:
-        @"ESP:%@ src:%@ enemy:%d", on ? @"ON" : @"OFF",
-        source ? @"OK" : @"--", count];
+        @"E:%@ S:%@ N:%d L:%d R:%d V:%d C:%d",
+        on ? @"ON" : @"OFF", source ? @"OK" : @"--", count,
+        listOK, roots, sight, camera];
 }
 
 - (void)dsZoomSliderChanged:(UISlider *)sender {

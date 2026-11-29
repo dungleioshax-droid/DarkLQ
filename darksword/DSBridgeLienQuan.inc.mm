@@ -412,6 +412,10 @@ static uint8_t g_dslqMonsterRosterStablePasses = 0;
 static uint8_t g_dslqMonsterEmptyStablePasses = 0;
 static uint64_t g_dslqMonsterInstalledSignature = 0;
 static uint64_t g_dslqMatchEpoch = 1;
+// Last-pass diagnostics surfaced in the floating menu.
+static int g_dslqDebugListOK = 0;
+static int g_dslqDebugRoots = 0;
+static int g_dslqDebugSight = -1;
 static bool g_dslqRosterLocked = false;
 static uint64_t g_dslqRosterCandidateSignature = 0;
 static int g_dslqRosterStablePasses = 0;
@@ -1207,6 +1211,15 @@ static int ds_lq_debug_enemy_count(void) {
     return count;
 }
 
+static void ds_lq_debug_state(int *listOK, int *roots, int *sight, int *camera) {
+    if (listOK) *listOK = g_dslqDebugListOK;
+    if (roots) *roots = g_dslqDebugRoots;
+    if (sight) *sight = g_dslqDebugSight;
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    if (camera) *camera = g_dslqLiveSource.camera.localFirst != 0;
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+}
+
 static void ds_lq_show_enemies_set(bool enabled) {
     g_dslqShowEnemiesEnabled.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults setBool:enabled
@@ -1700,6 +1713,7 @@ static int ds_lq_attach_sight_sources(DSLQEnemyReadSource sources[5],
             }
         }
     }
+    g_dslqDebugSight = attached;
     return attached;
 }
 
@@ -4865,6 +4879,8 @@ static void ds_lq_tick(void) {
         g_dslqZeroRootsSince = 0;
     }
     if (heroListOK) g_dslqGraphMisses = 0;
+    g_dslqDebugListOK = heroListOK ? 1 : 0;
+    g_dslqDebugRoots = validRoots;
 
     uint32_t recovery = g_dslqRecoveryFlags.exchange(
         0, std::memory_order_acq_rel);
