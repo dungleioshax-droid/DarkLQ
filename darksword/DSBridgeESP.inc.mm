@@ -38,8 +38,8 @@ static uint8_t DSLQSummonerResolvedType(uint32_t skillId, uint8_t reported) {
 
 static NSString *DSLQSummonerNameForType(uint8_t type) {
     switch (type) {
-        case 2: return @"Trừng trị";
-        case 3: case 8: return @"Cấp cứu";
+        case 2: case 3: return @"Trừng trị";
+        case 8: return @"Cấp cứu";
         case 5: return @"Tốc hành";
         case 6: return @"Bộc phá";
         case 7: return @"Gầm thét";
