@@ -925,9 +925,20 @@ static bool ds_lq_publish_enemy_read_source(
                     skill + kDSLienQuanSkillCfgDataOffset);
                 if (ds_lq_valid(cfg)) {
                     uint8_t type = 0;
+                    int32_t baseCooldown = 0;
                     if (ds_lq_read(cfg + kDSLienQuanResSkillCfgTypeOffset,
-                                   &type, sizeof(type)))
-                        next[i].summonerType[slotIndex] = type;
+                                   &type, sizeof(type)) &&
+                        ds_lq_read(cfg + 0xC8ULL, &baseCooldown,
+                                   sizeof(baseCooldown))) {
+                        // Summoner spells have a fixed 30/60/90/120s base CD.
+                        // Reject anything else (slot 4 is often a normal
+                        // common skill on some heroes).
+                        int32_t seconds = baseCooldown > 1000
+                            ? baseCooldown / 1000 : baseCooldown;
+                        if (seconds == 30 || seconds == 60 ||
+                            seconds == 90 || seconds == 120)
+                            next[i].summonerType[slotIndex] = type;
+                    }
                 }
             }
             (void)ds_lq_pin_span(
