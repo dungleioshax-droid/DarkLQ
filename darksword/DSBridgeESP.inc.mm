@@ -1747,6 +1747,8 @@ static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CATextLayer *g_hostedLQHealthLabels[5] = {};
 static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
+static CALayer *g_hostedLQSummonerIcons[5][2] = {};
+static CATextLayer *g_hostedLQSummonerCodeLabels[5][2] = {};
 static CAShapeLayer *g_hostedLQUltimateDiamonds[5] = {};
 static CATextLayer *g_hostedLQUltimateLabels[5] = {};
 static CATextLayer *g_hostedLQTalentLabels[5] = {};
@@ -2248,6 +2250,10 @@ static void ds_hosted_lq_hide_all(void) {
         for (int k = 0; k < 2; k++) {
             if (g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
+            if (g_hostedLQSummonerIcons[i][k])
+                g_hostedLQSummonerIcons[i][k].hidden = YES;
+            if (g_hostedLQSummonerCodeLabels[i][k])
+                g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
         }
         if (g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
@@ -2578,20 +2584,33 @@ static void ds_hosted_apply_lq(void) {
                 BOOL valid = showSummoner && hero.summonerValid[k] &&
                              hero.summonerSkillId[k] != 0 &&
                              hero.summonerCooldown[k] > 0;
+                CALayer *icon = g_hostedLQSummonerIcons[slot][k];
+                CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
+                icon.hidden = !valid;
                 summonerLabel.hidden = !valid;
+                codeLabel.hidden = !valid;
                 if (!valid) continue;
                 uint32_t skillId = hero.summonerSkillId[k];
-                NSString *name = nil;
-                if (skillId == 80104 || skillId == 80116) name = @"TT";
-                else name = [NSString stringWithFormat:@"%u", skillId % 1000];
-                NSString *text = [NSString stringWithFormat:@"%@ %d",
-                                  name, hero.summonerCooldown[k]];
-                if (![summonerLabel.string isEqualToString:text])
-                    summonerLabel.string = text;
-                CGFloat labelW = 44.0;
-                summonerLabel.frame = CGRectMake(
-                    position.x + (k == 0 ? -labelW - 1.0 : 1.0),
-                    position.y + iconSize * 0.5 + 2.0, labelW, 12.0);
+                NSString *name = (skillId == 80104 || skillId == 80116)
+                    ? @"TT" : [NSString stringWithFormat:@"%u", skillId % 1000];
+                NSString *countdown = [NSString stringWithFormat:@"%d",
+                                       hero.summonerCooldown[k]];
+                if (![summonerLabel.string isEqualToString:countdown])
+                    summonerLabel.string = countdown;
+                if (![codeLabel.string isEqualToString:name])
+                    codeLabel.string = name;
+                CGFloat iconSizePt = 18.0;
+                CGFloat iconX = position.x +
+                    (k == 0 ? -iconSizePt - 3.0 : 3.0);
+                CGFloat iconY = position.y + iconSize * 0.5 + 3.0;
+                icon.frame = CGRectMake(iconX, iconY,
+                                        iconSizePt, iconSizePt);
+                icon.cornerRadius = iconSizePt * 0.5;
+                summonerLabel.frame = CGRectMake(iconX, iconY + 3.0,
+                                                 iconSizePt, 12.0);
+                codeLabel.frame = CGRectMake(iconX - 9.0,
+                                             iconY + iconSizePt + 1.0,
+                                             iconSizePt + 18.0, 10.0);
             }
         } else {
             if (g_hostedLQHealthLabels[slot])
@@ -2599,6 +2618,10 @@ static void ds_hosted_apply_lq(void) {
             for (int k = 0; k < 2; k++) {
                 if (g_hostedLQSummonerLabels[slot][k])
                     g_hostedLQSummonerLabels[slot][k].hidden = YES;
+                if (g_hostedLQSummonerIcons[slot][k])
+                    g_hostedLQSummonerIcons[slot][k].hidden = YES;
+                if (g_hostedLQSummonerCodeLabels[slot][k])
+                    g_hostedLQSummonerCodeLabels[slot][k].hidden = YES;
             }
         }
         if (view.hidden != hidden) view.hidden = hidden;
@@ -2658,6 +2681,10 @@ static void ds_hosted_apply_lq(void) {
         for (int k = 0; k < 2; k++) {
             if (!touched[i] && g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSummonerIcons[i][k])
+                g_hostedLQSummonerIcons[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSummonerCodeLabels[i][k])
+                g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
         }
         if (!touched[i] && g_hostedLQMinimapViews[i])
             g_hostedLQMinimapViews[i].hidden = YES;
@@ -3004,19 +3031,46 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             g_hostedLQHealthLabels[i] = healthLabel;
 
             for (int k = 0; k < 2; k++) {
-                CATextLayer *summonerLabel = [CATextLayer layer];
-                summonerLabel.actions = noAnim;
-                summonerLabel.contentsScale = scale;
-                summonerLabel.alignmentMode = kCAAlignmentCenter;
-                summonerLabel.fontSize = 9.0;
-                summonerLabel.font = (__bridge CFTypeRef)
-                    [UIFont systemFontOfSize:9.0 weight:UIFontWeightBold];
-                summonerLabel.foregroundColor =
-                    [UIColor colorWithRed:0.35 green:0.75 blue:1.0
-                                   alpha:1.0].CGColor;
-                summonerLabel.hidden = YES;
-                [g_hostedLayer addSublayer:summonerLabel];
-                g_hostedLQSummonerLabels[i][k] = summonerLabel;
+                CALayer *icon = [CALayer layer];
+                icon.actions = noAnim;
+                icon.contentsScale = scale;
+                icon.cornerRadius = 9.0;
+                icon.borderWidth = 1.5;
+                icon.borderColor = (k == 0)
+                    ? [UIColor colorWithRed:0.20 green:0.85 blue:0.90
+                                     alpha:1.0].CGColor
+                    : [UIColor colorWithRed:1.0 green:0.65 blue:0.20
+                                     alpha:1.0].CGColor;
+                icon.backgroundColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                icon.hidden = YES;
+                [g_hostedLayer addSublayer:icon];
+                g_hostedLQSummonerIcons[i][k] = icon;
+
+                CATextLayer *countdown = [CATextLayer layer];
+                countdown.actions = noAnim;
+                countdown.contentsScale = scale;
+                countdown.alignmentMode = kCAAlignmentCenter;
+                countdown.fontSize = 11.0;
+                countdown.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
+                countdown.foregroundColor = UIColor.whiteColor.CGColor;
+                countdown.hidden = YES;
+                [g_hostedLayer addSublayer:countdown];
+                g_hostedLQSummonerLabels[i][k] = countdown;
+
+                CATextLayer *code = [CATextLayer layer];
+                code.actions = noAnim;
+                code.contentsScale = scale;
+                code.alignmentMode = kCAAlignmentCenter;
+                code.fontSize = 8.0;
+                code.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:8.0 weight:UIFontWeightMedium];
+                code.foregroundColor =
+                    [UIColor colorWithWhite:0.75 alpha:1.0].CGColor;
+                code.hidden = YES;
+                [g_hostedLayer addSublayer:code];
+                g_hostedLQSummonerCodeLabels[i][k] = code;
             }
 
             UIImageView *hero = [[UIImageView alloc]
@@ -3295,8 +3349,11 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQMinimapViews[index] = nil;
             g_hostedLQStatusHeroViews[index] = nil;
             g_hostedLQHealthLabels[index] = nil;
-            for (int k = 0; k < 2; k++)
+            for (int k = 0; k < 2; k++) {
                 g_hostedLQSummonerLabels[index][k] = nil;
+                g_hostedLQSummonerIcons[index][k] = nil;
+                g_hostedLQSummonerCodeLabels[index][k] = nil;
+            }
             g_hostedLQUltimateDiamonds[index] = nil;
             g_hostedLQUltimateLabels[index] = nil;
             g_hostedLQTalentLabels[index] = nil;
