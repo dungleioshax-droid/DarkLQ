@@ -1790,6 +1790,9 @@ static BOOL g_hostedLQHeroHasMinimapPosition[5] = {};
 static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CATextLayer *g_hostedLQHealthLabels[5] = {};
+static CALayer *g_hostedLQHealthBarBg[5] = {};
+static CALayer *g_hostedLQHealthBarFill[5] = {};
+static int32_t g_hostedLQMaxHp[5] = {};
 static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CALayer *g_hostedLQSummonerIcons[5][2] = {};
 static CATextLayer *g_hostedLQSummonerCodeLabels[5][2] = {};
@@ -2291,6 +2294,8 @@ static void ds_hosted_lq_hide_all(void) {
         if (statusView && !statusView.hidden) statusView.hidden = YES;
         if (g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
+        if (g_hostedLQHealthBarBg[i]) g_hostedLQHealthBarBg[i].hidden = YES;
+        if (g_hostedLQHealthBarFill[i]) g_hostedLQHealthBarFill[i].hidden = YES;
         for (int k = 0; k < 2; k++) {
             if (g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
@@ -2605,19 +2610,27 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQHeroLastPositions[slot] = position;
                 g_hostedLQHeroHasPosition[slot] = YES;
             }
-            CATextLayer *healthLabel = g_hostedLQHealthLabels[slot];
-            if (hero.hpSampleValid && healthLabel) {
-                if (g_hostedLQLastHealth[slot] != hero.hp) {
-                    healthLabel.string = [NSString stringWithFormat:@"%d",
-                                                                  hero.hp];
-                    g_hostedLQLastHealth[slot] = hero.hp;
-                }
-                healthLabel.frame = CGRectMake(
-                    position.x - 36.0, position.y - iconSize * 0.5 - 20.0,
-                    72.0, 18.0);
-                healthLabel.hidden = NO;
-            } else {
-                if (healthLabel) healthLabel.hidden = YES;
+            if (g_hostedLQHealthLabels[slot])
+                g_hostedLQHealthLabels[slot].hidden = YES;
+
+            CALayer *barBg = g_hostedLQHealthBarBg[slot];
+            CALayer *barFill = g_hostedLQHealthBarFill[slot];
+            BOOL hpOK = hero.hpSampleValid && hero.hp > 0;
+            if (hpOK && hero.hp > g_hostedLQMaxHp[slot] &&
+                hero.hp < 200000) g_hostedLQMaxHp[slot] = hero.hp;
+            int32_t maxHp = MAX(g_hostedLQMaxHp[slot], 1);
+            CGFloat barW = iconSize;
+            CGFloat barH = 4.0;
+            barBg.hidden = !hpOK;
+            barFill.hidden = !hpOK;
+            if (hpOK) {
+                barBg.frame = CGRectMake(position.x - barW * 0.5,
+                                         position.y - iconSize * 0.5 -
+                                         barH - 3.0, barW, barH);
+                CGFloat ratio = MIN(1.0, MAX(0.0,
+                    (CGFloat)hero.hp / (CGFloat)maxHp));
+                barFill.frame = CGRectMake(0.0, 0.0, barW * ratio, barH);
+                g_hostedLQLastHealth[slot] = hero.hp;
             }
             BOOL showSummoner = ds_lq_show_summoner_enabled();
             // Slot 4 reports inconsistent/bogus spell data on this build;
@@ -2675,6 +2688,10 @@ static void ds_hosted_apply_lq(void) {
         } else {
             if (g_hostedLQHealthLabels[slot])
                 g_hostedLQHealthLabels[slot].hidden = YES;
+            if (g_hostedLQHealthBarBg[slot])
+                g_hostedLQHealthBarBg[slot].hidden = YES;
+            if (g_hostedLQHealthBarFill[slot])
+                g_hostedLQHealthBarFill[slot].hidden = YES;
             for (int k = 0; k < 2; k++) {
                 if (g_hostedLQSummonerLabels[slot][k])
                     g_hostedLQSummonerLabels[slot][k].hidden = YES;
@@ -2738,6 +2755,10 @@ static void ds_hosted_apply_lq(void) {
         }
         if (!touched[i] && g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
+        if (!touched[i] && g_hostedLQHealthBarBg[i])
+            g_hostedLQHealthBarBg[i].hidden = YES;
+        if (!touched[i] && g_hostedLQHealthBarFill[i])
+            g_hostedLQHealthBarFill[i].hidden = YES;
         for (int k = 0; k < 2; k++) {
             if (!touched[i] && g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
@@ -3090,6 +3111,30 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             [g_hostedLayer addSublayer:healthLabel];
             g_hostedLQHealthLabels[i] = healthLabel;
 
+            CALayer *barBg = [CALayer layer];
+            barBg.actions = noAnim;
+            barBg.contentsScale = scale;
+            barBg.cornerRadius = 2.0;
+            barBg.backgroundColor =
+                [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+            barBg.borderWidth = 0.5;
+            barBg.borderColor =
+                [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
+            barBg.hidden = YES;
+            [g_hostedLayer addSublayer:barBg];
+            g_hostedLQHealthBarBg[i] = barBg;
+
+            CALayer *barFill = [CALayer layer];
+            barFill.actions = noAnim;
+            barFill.contentsScale = scale;
+            barFill.cornerRadius = 2.0;
+            barFill.backgroundColor =
+                [UIColor colorWithRed:0.20 green:0.60 blue:1.0
+                               alpha:0.95].CGColor;
+            barFill.hidden = YES;
+            [barBg addSublayer:barFill];
+            g_hostedLQHealthBarFill[i] = barFill;
+
             for (int k = 0; k < 2; k++) {
                 CALayer *icon = [CALayer layer];
                 icon.actions = noAnim;
@@ -3409,6 +3454,9 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQMinimapViews[index] = nil;
             g_hostedLQStatusHeroViews[index] = nil;
             g_hostedLQHealthLabels[index] = nil;
+            g_hostedLQHealthBarBg[index] = nil;
+            g_hostedLQHealthBarFill[index] = nil;
+            g_hostedLQMaxHp[index] = 0;
             for (int k = 0; k < 2; k++) {
                 g_hostedLQSummonerLabels[index][k] = nil;
                 g_hostedLQSummonerIcons[index][k] = nil;
