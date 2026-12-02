@@ -2693,16 +2693,9 @@ static void ds_hosted_apply_lq(void) {
                 sIcon.cornerRadius = skillSize * 0.5;
                 BOOL cooling = hero.skillCooldownValid[k] &&
                                hero.skillCooldown[k] > 0;
-                if (k == 2 && !cooling) {
-                    sIcon.borderWidth = 1.8;
-                    sIcon.borderColor =
-                        [UIColor colorWithRed:0.15 green:0.92 blue:0.15
-                                        alpha:1.0].CGColor;
-                } else {
-                    sIcon.borderWidth = 0.8;
-                    sIcon.borderColor =
-                        [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
-                }
+                sIcon.borderWidth = 0.8;
+                sIcon.borderColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
                 if (sDim) {
                     sDim.frame = sIcon.bounds;
                     sDim.hidden = !cooling;
