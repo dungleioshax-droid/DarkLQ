@@ -2625,42 +2625,48 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQHeroConfigIds[slot] = hero.configId;
             }
         }
-        BOOL hidden = !hero.visible || view.image == nil;
+        BOOL projected = hero.visible;
+        BOOL heroHidden = !projected || hero.inSight || view.image == nil;
         CGPoint heroPosition = g_hostedLQHeroLastPositions[slot];
-        if (!hidden) {
+        if (projected) {
             CGPoint position = CGPointMake(hero.u * width, hero.v * height);
             heroPosition = position;
             const CGFloat iconSize = kDSLQHeroIconSize;
-            if (!g_hostedLQHeroHasPosition[slot] ||
-                !CGPointEqualToPoint(g_hostedLQHeroLastPositions[slot],
-                                     position)) {
-                view.frame = CGRectMake(position.x - iconSize * 0.5,
-                                        position.y - iconSize * 0.5,
-                                        iconSize, iconSize);
-                g_hostedLQHeroLastPositions[slot] = position;
-                g_hostedLQHeroHasPosition[slot] = YES;
-            }
             if (g_hostedLQHealthLabels[slot])
                 g_hostedLQHealthLabels[slot].hidden = YES;
 
             CALayer *barBg = g_hostedLQHealthBarBg[slot];
             CALayer *barFill = g_hostedLQHealthBarFill[slot];
-            BOOL hpOK = hero.hpSampleValid && hero.hp > 0;
-            if (hpOK && hero.hp > g_hostedLQMaxHp[slot] &&
-                hero.hp < 200000) g_hostedLQMaxHp[slot] = hero.hp;
-            int32_t maxHp = MAX(g_hostedLQMaxHp[slot], 1);
-            CGFloat barW = 4.5;
-            CGFloat barH = iconSize + 4.0;
-            barBg.hidden = !hpOK;
-            barFill.hidden = !hpOK;
-            if (hpOK) {
-                barBg.frame = CGRectMake(position.x - iconSize * 0.5 - 5.0 - barW,
-                                         position.y - barH * 0.5, barW, barH);
-                CGFloat ratio = MIN(1.0, MAX(0.0,
-                    (CGFloat)hero.hp / (CGFloat)maxHp));
-                barFill.frame = CGRectMake(0.0, barH * (1.0 - ratio),
-                                           barW, barH * ratio);
-                g_hostedLQLastHealth[slot] = hero.hp;
+            if (!heroHidden) {
+                if (!g_hostedLQHeroHasPosition[slot] ||
+                    !CGPointEqualToPoint(g_hostedLQHeroLastPositions[slot],
+                                         position)) {
+                    view.frame = CGRectMake(position.x - iconSize * 0.5,
+                                            position.y - iconSize * 0.5,
+                                            iconSize, iconSize);
+                    g_hostedLQHeroLastPositions[slot] = position;
+                    g_hostedLQHeroHasPosition[slot] = YES;
+                }
+                BOOL hpOK = hero.hpSampleValid && hero.hp > 0;
+                if (hpOK && hero.hp > g_hostedLQMaxHp[slot] &&
+                    hero.hp < 200000) g_hostedLQMaxHp[slot] = hero.hp;
+                int32_t maxHp = MAX(g_hostedLQMaxHp[slot], 1);
+                CGFloat barW = 4.5;
+                CGFloat barH = iconSize + 4.0;
+                barBg.hidden = !hpOK;
+                barFill.hidden = !hpOK;
+                if (hpOK) {
+                    barBg.frame = CGRectMake(position.x - iconSize * 0.5 - 5.0 - barW,
+                                             position.y - barH * 0.5, barW, barH);
+                    CGFloat ratio = MIN(1.0, MAX(0.0,
+                        (CGFloat)hero.hp / (CGFloat)maxHp));
+                    barFill.frame = CGRectMake(0.0, barH * (1.0 - ratio),
+                                               barW, barH * ratio);
+                    g_hostedLQLastHealth[slot] = hero.hp;
+                }
+            } else {
+                if (barBg) barBg.hidden = YES;
+                if (barFill) barFill.hidden = YES;
             }
             BOOL showSummoner = ds_lq_show_summoner_enabled();
             const CGFloat skillSize = 18.0;
@@ -2674,7 +2680,7 @@ static void ds_hosted_apply_lq(void) {
                 CATextLayer *sLabel = g_hostedLQSkillLabels[slot][k];
                 if (!sIcon) continue;
                 UIImage *sImg = DSLQSkillIconForHeroCached(hero.configId, k);
-                BOOL sValid = showSummoner && sImg != nil;
+                BOOL sValid = sImg != nil;
                 sIcon.hidden = !sValid;
                 if (!sValid) {
                     if (sDim) sDim.hidden = YES;
@@ -2786,7 +2792,7 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQSummonerCodeLabels[slot][k].hidden = YES;
             }
         }
-        if (view.hidden != hidden) view.hidden = hidden;
+        if (view.hidden != heroHidden) view.hidden = heroHidden;
         ds_hosted_lq_apply_cooldowns(
             hero, slot,
             CGPointMake(landscapeLeftInset,

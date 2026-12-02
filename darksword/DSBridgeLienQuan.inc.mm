@@ -4558,11 +4558,7 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                minimap.formCameraViewport,
                sizeof(out[i].minimapFormCameraViewport));
         out[i].minimapRoomType = minimap.roomType;
-        // Hide the world/screen enemy icon when the enemy is already visible
-        // in-game, while keeping the minimap marker active.
-        if (sightSampleValid[i] && sightVisible[i]) {
-            continue;
-        }
+        out[i].inSight = sightSampleValid[i] && sightVisible[i];
         float u = 0.0f;
         float v = 0.0f;
         if (!ds_lq_project_combined(

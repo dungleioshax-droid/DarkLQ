@@ -904,6 +904,7 @@ typedef struct {
     float minimapX;
     float minimapY;
     int32_t minimapRoomType;
+    bool inSight;
     bool visible;
 } DSLQProjectedHero;
 typedef struct {
