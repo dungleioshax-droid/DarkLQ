@@ -367,7 +367,7 @@ typedef struct {
     DSLQPinnedSpan health;
     DSLQPinnedSpan behavior;
     DSLQPinnedSpan sight;
-    DSLQPinnedSpan ultimateCooldown;
+    DSLQPinnedSpan skillCooldown[3];
     // Summoner spells live in skill slots 4 and 5.
     DSLQPinnedSpan summonerCooldown[2];
     uint32_t summonerSkillId[2];
@@ -507,7 +507,8 @@ static void ds_lq_release_enemy_pins(const DSLQEnemyReadSource &enemy) {
     ds_lq_unpin_span(enemy.health);
     ds_lq_unpin_span(enemy.behavior);
     ds_lq_unpin_span(enemy.sight);
-    ds_lq_unpin_span(enemy.ultimateCooldown);
+    for (int k = 0; k < 3; k++)
+        ds_lq_unpin_span(enemy.skillCooldown[k]);
     ds_lq_unpin_span(enemy.summonerCooldown[0]);
     ds_lq_unpin_span(enemy.summonerCooldown[1]);
 }
@@ -899,18 +900,19 @@ static bool ds_lq_publish_enemy_read_source(
 
     for (int i = 0; allPinned && i < enemyCount; i++) {
         if (!skillSnapshotRanges[i].success) continue;
-        uint64_t ultimate = 0;
         size_t count = (size_t)MIN(
             skillSnapshots[i].count, (uint64_t)kDSLienQuanSkillSlotCount);
         for (size_t j = 0; j < count; j++) {
+            int type = slotTypes[i][j];
+            if (type < 1 || type > 3) continue;
             uint64_t slot = skillSnapshots[i].slots[j];
             if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
-            if (slotTypes[i][j] == 3 && !ultimate) ultimate = slot;
-        }
-        if (ds_lq_valid(ultimate) && !(ultimate & 0x7ULL)) {
-            (void)ds_lq_pin_span(
-                ultimate + kDSLienQuanSkillSlotCooldownOffset,
-                sizeof(DSLQLQCrypticInt32), &next[i].ultimateCooldown);
+            int idx = type - 1;
+            if (!next[i].skillCooldown[idx].localFirst) {
+                (void)ds_lq_pin_span(
+                    slot + kDSLienQuanSkillSlotCooldownOffset,
+                    sizeof(DSLQLQCrypticInt32), &next[i].skillCooldown[idx]);
+            }
         }
 
         for (size_t j = 0; j < count; j++) {
@@ -4381,17 +4383,21 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                                        sizeof(rawHp));
             if (out[i].hpSampleValid)
                 out[i].hp = ds_lq_cryptic_int32_value(rawHp);
-            DSLQLQCrypticInt32 rawUltimate = {};
-            out[i].ultimateCooldownValid =
-                source.enemies[i].ultimateCooldown.localFirst &&
-                ds_lq_copy_pinned_span(
-                    source.enemies[i].ultimateCooldown, &rawUltimate,
-                    sizeof(rawUltimate));
-            if (out[i].ultimateCooldownValid) {
-                int32_t milliseconds = MAX(
-                    ds_lq_cryptic_int32_value(rawUltimate), 0);
-                out[i].ultimateCooldown = (milliseconds + 999) / 1000;
+            for (int k = 0; k < 3; k++) {
+                DSLQLQCrypticInt32 rawSkill = {};
+                out[i].skillCooldownValid[k] =
+                    source.enemies[i].skillCooldown[k].localFirst &&
+                    ds_lq_copy_pinned_span(
+                        source.enemies[i].skillCooldown[k], &rawSkill,
+                        sizeof(rawSkill));
+                if (out[i].skillCooldownValid[k]) {
+                    int32_t milliseconds = MAX(
+                        ds_lq_cryptic_int32_value(rawSkill), 0);
+                    out[i].skillCooldown[k] = (milliseconds + 999) / 1000;
+                }
             }
+            out[i].ultimateCooldownValid = out[i].skillCooldownValid[2];
+            out[i].ultimateCooldown = out[i].skillCooldown[2];
             for (int k = 0; k < 2; k++) {
                 out[i].summonerSkillId[k] =
                     source.enemies[i].summonerSkillId[k];

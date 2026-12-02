@@ -7,8 +7,24 @@
 
 #import "KGVNHeroIcons/Herolib.h"
 #import "KGVNHeroIcons/SummonerIcon.h"
+#import "KGVNHeroIcons/SkillIcon.h"
 
 static UIImage *g_dslqSummonerIconCache[18] = {};
+static NSMutableDictionary<NSNumber *, UIImage *> *g_dslqSkillIconCache = nil;
+
+static UIImage *DSLQSkillIconForHeroCached(uint32_t configId, int skillIndex) {
+    if (configId == 0 || skillIndex < 0 || skillIndex >= 3) return nil;
+    if (!g_dslqSkillIconCache) {
+        g_dslqSkillIconCache = [[NSMutableDictionary alloc] init];
+    }
+    NSNumber *key = @(((uint64_t)configId << 2) | (uint64_t)skillIndex);
+    UIImage *cached = g_dslqSkillIconCache[key];
+    if (!cached) {
+        cached = DSLQSkillIconForHero(configId, skillIndex);
+        if (cached) g_dslqSkillIconCache[key] = cached;
+    }
+    return cached;
+}
 
 static UIImage *DSLQSummonerIconForTypeCached(uint8_t type) {
     if (type >= 18) return nil;
@@ -1795,7 +1811,11 @@ static CALayer *g_hostedLQHealthBarFill[5] = {};
 static int32_t g_hostedLQMaxHp[5] = {};
 static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CALayer *g_hostedLQSummonerIcons[5][2] = {};
+static CALayer *g_hostedLQSummonerDimOverlays[5][2] = {};
 static CATextLayer *g_hostedLQSummonerCodeLabels[5][2] = {};
+static CALayer *g_hostedLQSkillIcons[5][3] = {};
+static CALayer *g_hostedLQSkillDimOverlays[5][3] = {};
+static CATextLayer *g_hostedLQSkillLabels[5][3] = {};
 static CAShapeLayer *g_hostedLQUltimateDiamonds[5] = {};
 static CATextLayer *g_hostedLQUltimateLabels[5] = {};
 static CATextLayer *g_hostedLQTalentLabels[5] = {};
@@ -2301,8 +2321,18 @@ static void ds_hosted_lq_hide_all(void) {
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
             if (g_hostedLQSummonerIcons[i][k])
                 g_hostedLQSummonerIcons[i][k].hidden = YES;
+            if (g_hostedLQSummonerDimOverlays[i][k])
+                g_hostedLQSummonerDimOverlays[i][k].hidden = YES;
             if (g_hostedLQSummonerCodeLabels[i][k])
                 g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
+        }
+        for (int k = 0; k < 3; k++) {
+            if (g_hostedLQSkillIcons[i][k])
+                g_hostedLQSkillIcons[i][k].hidden = YES;
+            if (g_hostedLQSkillDimOverlays[i][k])
+                g_hostedLQSkillDimOverlays[i][k].hidden = YES;
+            if (g_hostedLQSkillLabels[i][k])
+                g_hostedLQSkillLabels[i][k].hidden = YES;
         }
         if (g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
@@ -2619,24 +2649,77 @@ static void ds_hosted_apply_lq(void) {
             if (hpOK && hero.hp > g_hostedLQMaxHp[slot] &&
                 hero.hp < 200000) g_hostedLQMaxHp[slot] = hero.hp;
             int32_t maxHp = MAX(g_hostedLQMaxHp[slot], 1);
-            CGFloat barW = iconSize;
-            CGFloat barH = 4.0;
+            CGFloat barW = 4.5;
+            CGFloat barH = iconSize + 4.0;
             barBg.hidden = !hpOK;
             barFill.hidden = !hpOK;
             if (hpOK) {
-                barBg.frame = CGRectMake(position.x - barW * 0.5,
-                                         position.y - iconSize * 0.5 -
-                                         barH - 3.0, barW, barH);
+                barBg.frame = CGRectMake(position.x - iconSize * 0.5 - 5.0 - barW,
+                                         position.y - barH * 0.5, barW, barH);
                 CGFloat ratio = MIN(1.0, MAX(0.0,
                     (CGFloat)hero.hp / (CGFloat)maxHp));
-                barFill.frame = CGRectMake(0.0, 0.0, barW * ratio, barH);
+                barFill.frame = CGRectMake(0.0, barH * (1.0 - ratio),
+                                           barW, barH * ratio);
                 g_hostedLQLastHealth[slot] = hero.hp;
             }
             BOOL showSummoner = ds_lq_show_summoner_enabled();
+            const CGFloat skillSize = 18.0;
+            const CGFloat skillGap = 2.0;
+            const CGFloat stackX = position.x + iconSize * 0.5 + 5.0;
+            const CGFloat stackTopY =
+                position.y - (4.0 * skillSize + 3.0 * skillGap) * 0.5;
+            for (int k = 0; k < 3; k++) {
+                CALayer *sIcon = g_hostedLQSkillIcons[slot][k];
+                CALayer *sDim = g_hostedLQSkillDimOverlays[slot][k];
+                CATextLayer *sLabel = g_hostedLQSkillLabels[slot][k];
+                if (!sIcon) continue;
+                UIImage *sImg = DSLQSkillIconForHeroCached(hero.configId, k);
+                BOOL sValid = showSummoner && sImg != nil;
+                sIcon.hidden = !sValid;
+                if (!sValid) {
+                    if (sDim) sDim.hidden = YES;
+                    if (sLabel) sLabel.hidden = YES;
+                    continue;
+                }
+                sIcon.contents = (__bridge id)sImg.CGImage;
+                CGFloat itemY = stackTopY + k * (skillSize + skillGap);
+                sIcon.frame = CGRectMake(stackX, itemY, skillSize, skillSize);
+                sIcon.cornerRadius = skillSize * 0.5;
+                BOOL cooling = hero.skillCooldownValid[k] &&
+                               hero.skillCooldown[k] > 0;
+                if (k == 2 && !cooling) {
+                    sIcon.borderWidth = 1.8;
+                    sIcon.borderColor =
+                        [UIColor colorWithRed:0.15 green:0.92 blue:0.15
+                                        alpha:1.0].CGColor;
+                } else {
+                    sIcon.borderWidth = 0.8;
+                    sIcon.borderColor =
+                        [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                }
+                if (sDim) {
+                    sDim.frame = sIcon.bounds;
+                    sDim.hidden = !cooling;
+                }
+                if (sLabel) {
+                    if (cooling) {
+                        NSString *cd = [NSString stringWithFormat:@"%d",
+                                        hero.skillCooldown[k]];
+                        if (![sLabel.string isEqualToString:cd])
+                            sLabel.string = cd;
+                        sLabel.frame = CGRectMake(
+                            stackX, itemY + (skillSize - 13.0) * 0.5,
+                            skillSize, 13.0);
+                    }
+                    sLabel.hidden = !cooling;
+                }
+            }
             // Slot 4 reports inconsistent/bogus spell data on this build;
             // only slot 5 (the right-hand icon) is reliable.
             if (g_hostedLQSummonerIcons[slot][0])
                 g_hostedLQSummonerIcons[slot][0].hidden = YES;
+            if (g_hostedLQSummonerDimOverlays[slot][0])
+                g_hostedLQSummonerDimOverlays[slot][0].hidden = YES;
             if (g_hostedLQSummonerLabels[slot][0])
                 g_hostedLQSummonerLabels[slot][0].hidden = YES;
             if (g_hostedLQSummonerCodeLabels[slot][0])
@@ -2644,24 +2727,20 @@ static void ds_hosted_apply_lq(void) {
             for (int k = 1; k < 2; k++) {
                 CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
                 if (!summonerLabel) continue;
-                // The icon stays visible like a hero icon; only the countdown
-                // text is blank until the enemy actually uses the spell.
                 BOOL valid = showSummoner && hero.summonerValid[k] &&
                              hero.summonerSkillId[k] != 0 &&
                              DSLQSummonerKnownType(hero.summonerType[k]);
                 CALayer *icon = g_hostedLQSummonerIcons[slot][k];
+                CALayer *dimOverlay = g_hostedLQSummonerDimOverlays[slot][k];
                 CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
                 icon.hidden = !valid;
-                codeLabel.hidden = !valid;
+                if (codeLabel) codeLabel.hidden = YES;
                 BOOL cooling = valid && hero.summonerCooldown[k] > 0;
+                if (dimOverlay) dimOverlay.hidden = !cooling;
                 summonerLabel.hidden = !cooling;
                 if (!valid) continue;
                 uint8_t summonerType = DSLQSummonerResolvedType(
                     hero.summonerSkillId[k], hero.summonerType[k]);
-                NSString *name = DSLQSummonerNameForType(summonerType);
-                if (!name)
-                    name = [NSString stringWithFormat:@"%u",
-                            hero.summonerSkillId[k] % 1000];
                 UIImage *spellIcon =
                     DSLQSummonerIconForTypeCached(summonerType);
                 icon.contents = spellIcon
@@ -2670,20 +2749,16 @@ static void ds_hosted_apply_lq(void) {
                                        hero.summonerCooldown[k]];
                 if (![summonerLabel.string isEqualToString:countdown])
                     summonerLabel.string = countdown;
-                if (![codeLabel.string isEqualToString:name])
-                    codeLabel.string = name;
-                CGFloat iconSizePt = 18.0;
-                CGFloat iconX = position.x +
-                    (k == 0 ? -iconSizePt - 3.0 : 3.0);
-                CGFloat iconY = position.y + iconSize * 0.5 + 3.0;
-                icon.frame = CGRectMake(iconX, iconY,
-                                        iconSizePt, iconSizePt);
-                icon.cornerRadius = iconSizePt * 0.5;
-                summonerLabel.frame = CGRectMake(iconX, iconY + 3.0,
-                                                 iconSizePt, 12.0);
-                codeLabel.frame = CGRectMake(iconX - 9.0,
-                                             iconY + iconSizePt + 1.0,
-                                             iconSizePt + 18.0, 10.0);
+                CGFloat iconY = stackTopY + 3.0 * (skillSize + skillGap);
+                icon.frame = CGRectMake(stackX, iconY, skillSize, skillSize);
+                icon.cornerRadius = skillSize * 0.5;
+                icon.borderWidth = 0.8;
+                icon.borderColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                if (dimOverlay) dimOverlay.frame = icon.bounds;
+                summonerLabel.frame = CGRectMake(
+                    stackX, iconY + (skillSize - 13.0) * 0.5,
+                    skillSize, 13.0);
             }
         } else {
             if (g_hostedLQHealthLabels[slot])
@@ -2692,11 +2767,21 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQHealthBarBg[slot].hidden = YES;
             if (g_hostedLQHealthBarFill[slot])
                 g_hostedLQHealthBarFill[slot].hidden = YES;
+            for (int k = 0; k < 3; k++) {
+                if (g_hostedLQSkillIcons[slot][k])
+                    g_hostedLQSkillIcons[slot][k].hidden = YES;
+                if (g_hostedLQSkillDimOverlays[slot][k])
+                    g_hostedLQSkillDimOverlays[slot][k].hidden = YES;
+                if (g_hostedLQSkillLabels[slot][k])
+                    g_hostedLQSkillLabels[slot][k].hidden = YES;
+            }
             for (int k = 0; k < 2; k++) {
                 if (g_hostedLQSummonerLabels[slot][k])
                     g_hostedLQSummonerLabels[slot][k].hidden = YES;
                 if (g_hostedLQSummonerIcons[slot][k])
                     g_hostedLQSummonerIcons[slot][k].hidden = YES;
+                if (g_hostedLQSummonerDimOverlays[slot][k])
+                    g_hostedLQSummonerDimOverlays[slot][k].hidden = YES;
                 if (g_hostedLQSummonerCodeLabels[slot][k])
                     g_hostedLQSummonerCodeLabels[slot][k].hidden = YES;
             }
@@ -2759,11 +2844,21 @@ static void ds_hosted_apply_lq(void) {
             g_hostedLQHealthBarBg[i].hidden = YES;
         if (!touched[i] && g_hostedLQHealthBarFill[i])
             g_hostedLQHealthBarFill[i].hidden = YES;
+        for (int k = 0; k < 3; k++) {
+            if (!touched[i] && g_hostedLQSkillIcons[i][k])
+                g_hostedLQSkillIcons[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSkillDimOverlays[i][k])
+                g_hostedLQSkillDimOverlays[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSkillLabels[i][k])
+                g_hostedLQSkillLabels[i][k].hidden = YES;
+        }
         for (int k = 0; k < 2; k++) {
             if (!touched[i] && g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSummonerIcons[i][k])
                 g_hostedLQSummonerIcons[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSummonerDimOverlays[i][k])
+                g_hostedLQSummonerDimOverlays[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSummonerCodeLabels[i][k])
                 g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
         }
@@ -3127,30 +3222,74 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             CALayer *barFill = [CALayer layer];
             barFill.actions = noAnim;
             barFill.contentsScale = scale;
-            barFill.cornerRadius = 2.0;
+            barFill.cornerRadius = 1.5;
             barFill.backgroundColor =
-                [UIColor colorWithRed:0.20 green:0.60 blue:1.0
-                               alpha:0.95].CGColor;
+                [UIColor colorWithRed:0.15 green:0.95 blue:0.15
+                               alpha:0.98].CGColor;
             barFill.hidden = YES;
             [barBg addSublayer:barFill];
             g_hostedLQHealthBarFill[i] = barFill;
+
+            for (int k = 0; k < 3; k++) {
+                CALayer *sIcon = [CALayer layer];
+                sIcon.actions = noAnim;
+                sIcon.contentsScale = scale;
+                sIcon.cornerRadius = 9.0;
+                sIcon.masksToBounds = YES;
+                sIcon.borderWidth = 0.8;
+                sIcon.borderColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                sIcon.backgroundColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                sIcon.hidden = YES;
+                [g_hostedLayer addSublayer:sIcon];
+                g_hostedLQSkillIcons[i][k] = sIcon;
+
+                CALayer *sDim = [CALayer layer];
+                sDim.actions = noAnim;
+                sDim.contentsScale = scale;
+                sDim.backgroundColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                sDim.hidden = YES;
+                [sIcon addSublayer:sDim];
+                g_hostedLQSkillDimOverlays[i][k] = sDim;
+
+                CATextLayer *sLabel = [CATextLayer layer];
+                sLabel.actions = noAnim;
+                sLabel.contentsScale = scale;
+                sLabel.alignmentMode = kCAAlignmentCenter;
+                sLabel.fontSize = 11.0;
+                sLabel.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
+                sLabel.foregroundColor = UIColor.whiteColor.CGColor;
+                sLabel.hidden = YES;
+                [g_hostedLayer addSublayer:sLabel];
+                g_hostedLQSkillLabels[i][k] = sLabel;
+            }
 
             for (int k = 0; k < 2; k++) {
                 CALayer *icon = [CALayer layer];
                 icon.actions = noAnim;
                 icon.contentsScale = scale;
                 icon.cornerRadius = 9.0;
-                icon.borderWidth = 1.5;
-                icon.borderColor = (k == 0)
-                    ? [UIColor colorWithRed:0.20 green:0.85 blue:0.90
-                                     alpha:1.0].CGColor
-                    : [UIColor colorWithRed:1.0 green:0.65 blue:0.20
-                                     alpha:1.0].CGColor;
+                icon.masksToBounds = YES;
+                icon.borderWidth = 0.8;
+                icon.borderColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
                 icon.backgroundColor =
                     [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
                 icon.hidden = YES;
                 [g_hostedLayer addSublayer:icon];
                 g_hostedLQSummonerIcons[i][k] = icon;
+
+                CALayer *dimOverlay = [CALayer layer];
+                dimOverlay.actions = noAnim;
+                dimOverlay.contentsScale = scale;
+                dimOverlay.backgroundColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                dimOverlay.hidden = YES;
+                [icon addSublayer:dimOverlay];
+                g_hostedLQSummonerDimOverlays[i][k] = dimOverlay;
 
                 CATextLayer *countdown = [CATextLayer layer];
                 countdown.actions = noAnim;
@@ -3185,7 +3324,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             hero.clipsToBounds = YES;
             hero.layer.cornerRadius = kDSLQHeroIconSize * 0.5;
             hero.layer.masksToBounds = YES;
-            hero.layer.borderWidth = 1.0;
+            hero.layer.borderWidth = 2.0;
             hero.layer.borderColor =
                 [UIColor colorWithRed:1.0 green:0.10 blue:0.12 alpha:1.0].CGColor;
             hero.layer.contentsScale = scale;
@@ -3457,9 +3596,15 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQHealthBarBg[index] = nil;
             g_hostedLQHealthBarFill[index] = nil;
             g_hostedLQMaxHp[index] = 0;
+            for (int k = 0; k < 3; k++) {
+                g_hostedLQSkillIcons[index][k] = nil;
+                g_hostedLQSkillDimOverlays[index][k] = nil;
+                g_hostedLQSkillLabels[index][k] = nil;
+            }
             for (int k = 0; k < 2; k++) {
                 g_hostedLQSummonerLabels[index][k] = nil;
                 g_hostedLQSummonerIcons[index][k] = nil;
+                g_hostedLQSummonerDimOverlays[index][k] = nil;
                 g_hostedLQSummonerCodeLabels[index][k] = nil;
             }
             g_hostedLQUltimateDiamonds[index] = nil;

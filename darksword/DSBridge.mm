@@ -882,6 +882,8 @@ typedef struct {
     bool hpSampleValid;
     int32_t ultimateCooldown;
     int32_t talentCooldown;
+    int32_t skillCooldown[3];
+    bool skillCooldownValid[3];
     bool ultimateCooldownValid;
     bool talentCooldownValid;
     uint32_t summonerSkillId[2];
