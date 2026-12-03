@@ -3773,8 +3773,6 @@ typedef struct {
 } DSLQFrameCmdPoolCache;
 
 static DSLQFrameCmdPoolCache g_dslqFloMovePool = {};
-static DSLQFrameCmdPoolCache g_dslqFloAttackPool = {};
-static DSLQFrameCmdPoolCache g_dslqFloSkillPool = {};
 static uint8_t g_dslqFloMoveSeq = 1;
 static CFAbsoluteTime g_dslqFloLastAction = 0;
 static CFAbsoluteTime g_dslqFloLastSkill1 = 0;
@@ -3784,8 +3782,6 @@ static CFAbsoluteTime g_dslqFloLastAttack = 0;
 
 static void ds_lq_reset_flo_caches(void) {
     g_dslqFloMovePool = {};
-    g_dslqFloAttackPool = {};
-    g_dslqFloSkillPool = {};
     g_dslqFloMoveSeq = 1;
     g_dslqFloLastAction = 0;
     g_dslqFloLastSkill1 = 0;
@@ -4049,7 +4045,8 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
                     &hostObjId, sizeof(hostObjId)) ||
         !ds_lq_read_actor_location(hostActor, &hostLoc)) return;
 
-    // Read Florentino's skill slots 1, 2, 3 (skill ID & cooldown).
+    // Read Florentino's skill slots 0 (attack), 1, 2, 3 (skill ID & cooldown).
+    int32_t attackSkillId = 0;
     int32_t skillIds[3] = {};
     int32_t skillCds[3] = {1, 1, 1};
     uint64_t skillControl = ds_lq_read_ptr(
@@ -4057,28 +4054,33 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
     uint64_t skillArray = skillControl
         ? ds_lq_read_ptr(skillControl + kDSLienQuanSkillSlotArrayOffset) : 0;
     if (skillArray) {
-        uint64_t slots[kDSLienQuanSkillSlotCount] = {};
-        if (ds_lq_read(skillArray + kDSLienQuanArrayDataOffset,
-                       slots, sizeof(slots))) {
-            for (size_t j = 0; j < kDSLienQuanSkillSlotCount; j++) {
-                uint64_t slot = slots[j];
-                if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
-                int32_t slotType = 0;
-                if (!ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset,
-                                &slotType, sizeof(slotType)) ||
-                    slotType < 1 || slotType > 3) continue;
-                int idx = slotType - 1;
+        for (uint64_t j = 0; j < kDSLienQuanSkillSlotCount; j++) {
+            uint64_t slot = ds_lq_managed_array_object(skillArray, j);
+            if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
+            int32_t slotType = -1;
+            if (!ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset,
+                            &slotType, sizeof(slotType))) continue;
+            if (slotType == 0) {
                 uint64_t skill = ds_lq_read_ptr(
                     slot + kDSLienQuanLogicSkillSlotSkillOffset);
                 if (ds_lq_valid(skill)) {
                     (void)ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
-                                     &skillIds[idx], sizeof(skillIds[idx]));
+                                     &attackSkillId, sizeof(attackSkillId));
                 }
-                DSLQLQCrypticInt32 rawCd = {};
-                if (ds_lq_read(slot + kDSLienQuanSkillSlotCooldownOffset,
-                               &rawCd, sizeof(rawCd))) {
-                    skillCds[idx] = MAX(ds_lq_cryptic_int32_value(rawCd), 0);
-                }
+                continue;
+            }
+            if (slotType < 1 || slotType > 3) continue;
+            int idx = slotType - 1;
+            uint64_t skill = ds_lq_read_ptr(
+                slot + kDSLienQuanLogicSkillSlotSkillOffset);
+            if (ds_lq_valid(skill)) {
+                (void)ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
+                                 &skillIds[idx], sizeof(skillIds[idx]));
+            }
+            DSLQLQCrypticInt32 rawCd = {};
+            if (ds_lq_read(slot + kDSLienQuanSkillSlotCooldownOffset,
+                           &rawCd, sizeof(rawCd))) {
+                skillCds[idx] = MAX(ds_lq_cryptic_int32_value(rawCd), 0);
             }
         }
     }
@@ -4100,9 +4102,14 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
     DSLienQuanVInt3 enemyLoc = {};
     int64_t bestEnemyDistSq = 9500LL * 9500LL;
     for (int i = 0; i < heroCount; i++) {
+        const uint8_t *slot = heroSlots +
+            (size_t)i * kDSLienQuanPoolObjHandleStride;
         uint64_t actor = 0;
-        memcpy(&actor, heroSlots + (size_t)i * kDSLienQuanPoolObjHandleStride,
-               sizeof(actor));
+        memcpy(&actor, slot, sizeof(actor));
+        if (!ds_lq_valid(actor) || (actor & 0x7ULL)) {
+            memcpy(&actor, slot + kDSLienQuanPoolObjHandleObjectOffset,
+                   sizeof(actor));
+        }
         if (!ds_lq_valid(actor) || (actor & 0x7ULL) || actor == hostActor)
             continue;
         int32_t camp = 0;
@@ -4243,31 +4250,16 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
         if (bestFlowerDistSq <= 1800LL * 1800LL) {
             if (skillIds[1] && skillCds[1] == 0 &&
                 now - g_dslqFloLastSkill2 >= 0.14) {
-                uint8_t skillBody[13] = {};
-                int32_t slotType = 2;
-                uint8_t touchUse = 1;
-                memcpy(skillBody, &enemyDeg, sizeof(enemyDeg));
-                memcpy(skillBody + 0x04, &slotType, sizeof(slotType));
-                memcpy(skillBody + 0x08, &skillIds[1], sizeof(skillIds[1]));
-                memcpy(skillBody + 0x0C, &touchUse, sizeof(touchUse));
-                if (ds_lq_enqueue_frame_cmd(
-                        framework, hostPlayerId,
-                        "MsgUseDirectionalSkillCommand",
-                        &g_dslqFloSkillPool, 0x5A, skillBody, 0x4C,
-                        sizeof(skillBody))) {
+                if (ds_lq_enqueue_skill_message(
+                        framework, hostPlayerId, enemyObjId, skillIds[1], 2)) {
                     g_dslqFloLastSkill2 = now;
                     g_dslqFloLastAction = now;
                 }
             }
-            if (now - g_dslqFloLastAttack >= 0.16) {
-                uint8_t atkBody[8] = {};
-                int8_t start = 1;
-                memcpy(atkBody, &start, sizeof(start));
-                memcpy(atkBody + 0x04, &enemyObjId, sizeof(enemyObjId));
-                if (ds_lq_enqueue_frame_cmd(
-                        framework, hostPlayerId, "MsgUseCommonAttackCommand",
-                        &g_dslqFloAttackPool, 0x54, atkBody, 0x4C,
-                        sizeof(atkBody))) {
+            if (attackSkillId && now - g_dslqFloLastAttack >= 0.16) {
+                if (ds_lq_enqueue_skill_message(
+                        framework, hostPlayerId, enemyObjId,
+                        attackSkillId, 0)) {
                     g_dslqFloLastAttack = now;
                     g_dslqFloLastAction = now;
                 }
@@ -4280,52 +4272,29 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
     if (skillIds[0] && skillCds[0] == 0 &&
         bestEnemyDistSq <= 6800LL * 6800LL &&
         now - g_dslqFloLastSkill1 >= 0.35) {
-        uint8_t skillBody[13] = {};
-        int32_t slotType = 1;
-        uint8_t touchUse = 1;
-        memcpy(skillBody, &enemyDeg, sizeof(enemyDeg));
-        memcpy(skillBody + 0x04, &slotType, sizeof(slotType));
-        memcpy(skillBody + 0x08, &skillIds[0], sizeof(skillIds[0]));
-        memcpy(skillBody + 0x0C, &touchUse, sizeof(touchUse));
-        if (ds_lq_enqueue_frame_cmd(
-                framework, hostPlayerId, "MsgUseDirectionalSkillCommand",
-                &g_dslqFloSkillPool, 0x5A, skillBody, 0x4C, sizeof(skillBody))) {
+        if (ds_lq_enqueue_skill_message(
+                framework, hostPlayerId, enemyObjId, skillIds[0], 1)) {
             g_dslqFloLastSkill1 = now;
             g_dslqFloLastAction = now;
         }
     } else if (skillIds[2] && skillCds[2] == 0 &&
                bestEnemyDistSq <= 6000LL * 6000LL &&
                now - g_dslqFloLastSkill3 >= 0.35) {
-        uint8_t skillBody[13] = {};
-        int32_t slotType = 3;
-        uint8_t touchUse = 1;
-        memcpy(skillBody, &enemyDeg, sizeof(enemyDeg));
-        memcpy(skillBody + 0x04, &slotType, sizeof(slotType));
-        memcpy(skillBody + 0x08, &skillIds[2], sizeof(skillIds[2]));
-        memcpy(skillBody + 0x0C, &touchUse, sizeof(touchUse));
-        if (ds_lq_enqueue_frame_cmd(
-                framework, hostPlayerId, "MsgUseDirectionalSkillCommand",
-                &g_dslqFloSkillPool, 0x5A, skillBody, 0x4C, sizeof(skillBody))) {
+        if (ds_lq_enqueue_skill_message(
+                framework, hostPlayerId, enemyObjId, skillIds[2], 3)) {
             g_dslqFloLastSkill3 = now;
             g_dslqFloLastAction = now;
         }
     } else if (skillIds[1] && skillCds[1] == 0 &&
                bestEnemyDistSq <= 3500LL * 3500LL &&
                now - g_dslqFloLastSkill2 >= 0.25) {
-        uint8_t skillBody[13] = {};
-        int32_t slotType = 2;
-        uint8_t touchUse = 1;
-        memcpy(skillBody, &enemyDeg, sizeof(enemyDeg));
-        memcpy(skillBody + 0x04, &slotType, sizeof(slotType));
-        memcpy(skillBody + 0x08, &skillIds[1], sizeof(skillIds[1]));
-        memcpy(skillBody + 0x0C, &touchUse, sizeof(touchUse));
-        if (ds_lq_enqueue_frame_cmd(
-                framework, hostPlayerId, "MsgUseDirectionalSkillCommand",
-                &g_dslqFloSkillPool, 0x5A, skillBody, 0x4C, sizeof(skillBody))) {
+        if (ds_lq_enqueue_skill_message(
+                framework, hostPlayerId, enemyObjId, skillIds[1], 2)) {
             g_dslqFloLastSkill2 = now;
             g_dslqFloLastAction = now;
         }
     }
+    (void)enemyDeg;
 }
 
 static void ds_lq_confirm_empty_monster_roster(uint64_t battle) {
