@@ -1111,6 +1111,8 @@ static bool ds_lq_previous_lerp_position(uint64_t epoch, uint64_t actor,
     return false;
 }
 
+static void ds_lq_reset_flo_caches(void);
+
 static void ds_lq_reset_runtime_cache(void) {
     ds_lq_clear_live_sources();
     ds_lq_reset_lerp_positions();
