@@ -321,10 +321,7 @@ static void ds_lq_minimap_use_last_good(DSLQMinimapGeometry &map) {
 // Minimap layout and conversion factors are immutable for one match. Confirm
 // five matching runtime samples before locking them so partially initialized
 // scene values can never become the match-wide geometry.
-static DSLQMinimapGeometry g_dslqMinimapCandidate = {};
 static DSLQMinimapGeometry g_dslqMinimapCache = {};
-static uint8_t g_dslqMinimapStableSamples = 0;
-static bool g_dslqMinimapCacheLocked = false;
 static CFAbsoluteTime g_dslqMinimapCandidateSince = 0;
 static int32_t g_dslqStorePosMode = -1;
 static CFAbsoluteTime g_dslqNextStorePosRead = 0;
@@ -1108,12 +1105,9 @@ static bool ds_lq_previous_lerp_position(uint64_t epoch, uint64_t actor,
 static void ds_lq_reset_runtime_cache(void) {
     ds_lq_clear_live_sources();
     ds_lq_reset_lerp_positions();
-    g_dslqMinimapCandidate = {};
     g_dslqMinimapCache = {};
     g_dslqLastGoodMinimap = {};
     g_dslqLastGoodCameraValid = false;
-    g_dslqMinimapStableSamples = 0;
-    g_dslqMinimapCacheLocked = false;
     g_dslqMinimapCandidateSince = 0;
     g_dslqStorePosMode = -1;
     g_dslqNextStorePosRead = 0;
@@ -2062,9 +2056,21 @@ static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out) {
         isfinite(formCameraViewport[3]) &&
         formCameraViewport[2] > 0.05f &&
         formCameraViewport[3] > 0.05f;
+    if (!formViewportValid) {
+        formCameraViewport[0] = 0.0f;
+        formCameraViewport[1] = 0.0f;
+        formCameraViewport[2] = 1.0f;
+        formCameraViewport[3] = 1.0f;
+    }
+    if (!screenSizeValid && g_dslqLastGoodMinimap.valid &&
+        g_dslqLastGoodMinimap.screenSize[0] >= 640.0f &&
+        g_dslqLastGoodMinimap.screenSize[1] >= 320.0f) {
+        screenSize[0] = g_dslqLastGoodMinimap.screenSize[0];
+        screenSize[1] = g_dslqLastGoodMinimap.screenSize[1];
+        screenSizeValid = true;
+    }
     bool valuesValid = ranges[0].success && ranges[1].success &&
         screenSizeValid &&
-        formViewportValid &&
         isfinite(mmPos[0]) && isfinite(mmPos[1]) &&
         isfinite(mmSize[0]) && isfinite(mmSize[1]) &&
         isfinite(worldUIFactorSmall[0]) &&
@@ -2128,81 +2134,27 @@ static void ds_lq_refresh_minimap_geometry(CFAbsoluteTime now) {
         int32_t mode = -1;
         if (ds_lq_read_store_pos_mode(&mode) &&
             mode != g_dslqStorePosMode) {
-            bool changedInMatch = g_dslqStorePosMode >= 0;
             g_dslqStorePosMode = mode;
-            if (changedInMatch) {
-                // Store side also moves mmFinalScreenPos. Reacquire the whole
-                // minimap geometry instead of applying the new mode to stale
-                // coordinates cached before the setting changed.
-                g_dslqMinimapCandidate = {};
-                g_dslqMinimapStableSamples = 0;
-                g_dslqMinimapCacheLocked = false;
-                g_dslqMinimapCandidateSince = 0;
-            }
         }
     }
 
-    DSLQMinimapGeometry geometry = g_dslqMinimapCache;
-    if (!g_dslqMinimapCacheLocked) {
-        if (!ds_lq_read_minimap_geometry(&geometry)) {
-            g_dslqMinimapCandidate = {};
-            g_dslqMinimapStableSamples = 0;
-            g_dslqMinimapCandidateSince = 0;
-            return;
-        }
-
-        auto close = [](float lhs, float rhs, float tolerance) {
-            return isfinite(lhs) && isfinite(rhs) &&
-                   fabsf(lhs - rhs) <= tolerance;
-        };
-        bool matchesCandidate = g_dslqMinimapStableSamples > 0 &&
-            geometry.roomType == g_dslqMinimapCandidate.roomType;
-        for (int i = 0; matchesCandidate && i < 2; i++) {
-            matchesCandidate =
-                close(geometry.mmSize[i], g_dslqMinimapCandidate.mmSize[i],
-                      0.05f) &&
-                close(geometry.mmPos[i], g_dslqMinimapCandidate.mmPos[i],
-                      0.05f) &&
-                close(geometry.screenSize[i],
-                      g_dslqMinimapCandidate.screenSize[i], 0.05f);
-        }
-        matchesCandidate = matchesCandidate &&
-            geometry.storePosMode == g_dslqMinimapCandidate.storePosMode;
-        for (int i = 0; matchesCandidate && i < 2; i++) {
-            matchesCandidate = close(
-                geometry.mmAnchorPos[i],
-                g_dslqMinimapCandidate.mmAnchorPos[i], 0.05f);
-        }
-        for (int i = 0; matchesCandidate && i < 4; i++) {
-            matchesCandidate = close(
-                geometry.formCameraViewport[i],
-                g_dslqMinimapCandidate.formCameraViewport[i], 0.0001f);
-        }
-        for (int i = 0; matchesCandidate && i < 4; i++) {
-            matchesCandidate = close(
-                geometry.worldUIFactorSmall[i],
-                g_dslqMinimapCandidate.worldUIFactorSmall[i], 0.0001f);
-        }
-        if (!matchesCandidate) {
-            g_dslqMinimapCandidate = geometry;
-            g_dslqMinimapStableSamples = 1;
-            g_dslqMinimapCandidateSince = now;
-        } else if (g_dslqMinimapStableSamples < 5) {
-            g_dslqMinimapStableSamples++;
-        }
-        // FightForm applies StorePosMode after the minimap first becomes
-        // readable. In practice that can happen several seconds after the
-        // transfer object is created, especially on slower devices. Do not
-        // lock the pre-layout mmFinalScreenPos for the whole match: require
-        // the complete runtime geometry to remain unchanged across the UI
-        // setup window, then retain the resulting value for the match.
-        if (g_dslqMinimapStableSamples >= 5 &&
-            g_dslqMinimapCandidateSince > 0 &&
-            now - g_dslqMinimapCandidateSince >= 5.0) {
-            g_dslqMinimapCache = geometry;
-            g_dslqMinimapCacheLocked = true;
-        }
+    // Always read live minimap geometry (throttled after first valid read)
+    // instead of permanently locking a pre-layout sample at match start.
+    if (g_dslqMinimapCache.valid &&
+        now - g_dslqMinimapCandidateSince < 0.25) {
+        return;
     }
+
+    DSLQMinimapGeometry geometry = {};
+    if (ds_lq_read_minimap_geometry(&geometry)) {
+        g_dslqMinimapCache = geometry;
+        g_dslqMinimapCandidateSince = now;
+    } else if (g_dslqMinimapCache.valid) {
+        geometry = g_dslqMinimapCache;
+    } else {
+        return;
+    }
+
     os_unfair_lock_lock(&g_dslqLiveSourceLock);
     if (g_dslqLiveSource.ready &&
         g_dslqLiveSource.matchEpoch == g_dslqMatchEpoch) {
@@ -4496,18 +4448,18 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
             g_dslqRecoveryFlags.fetch_or(kDSLQRecoverLocations,
                                          std::memory_order_release);
         }
-        // PUBG publishes a complete per-frame batch. Do not partially apply
-        // an LQ batch when an actor has neither a fresh nor a held sample.
-        return -1;
+    } else {
+        g_dslqLocationSampleFailureStreak.store(0, std::memory_order_release);
     }
-    g_dslqLocationSampleFailureStreak.store(0, std::memory_order_release);
-    if (!cameraReadOK || ds_lq_matrix_nonzero_count(matrices) < 4 ||
-        ds_lq_matrix_nonzero_count(matrices + 16) < 4) {
+    bool cameraValid = cameraReadOK &&
+        ds_lq_matrix_nonzero_count(matrices) >= 4 &&
+        ds_lq_matrix_nonzero_count(matrices + 16) >= 4;
+    if (!cameraValid) {
         if (g_dslqLastGoodCameraValid) {
             memcpy(matrices, g_dslqLastGoodMatrices, sizeof(matrices));
             memcpy(viewport, g_dslqLastGoodViewport, sizeof(viewport));
             viewportOK = g_dslqLastGoodViewportValid;
-            cameraReadOK = true;
+            cameraValid = true;
         } else {
             uint32_t failures = g_dslqCameraSampleFailureStreak.fetch_add(
                 1, std::memory_order_acq_rel) + 1;
@@ -4515,31 +4467,28 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                 g_dslqRecoveryFlags.fetch_or(kDSLQRecoverCamera,
                                              std::memory_order_release);
             }
-            // Do not publish an empty projection on a transient camera failure;
-            // the renderer keeps the last valid icon frames for this callback.
-            return -1;
         }
     }
-    g_dslqCameraSampleFailureStreak.store(0, std::memory_order_release);
-
-
     float viewProjection[16] = {};
-    ds_lq_multiply_matrices(matrices, matrices + 16, viewProjection);
-    memcpy(g_dslqLastGoodMatrices, matrices, sizeof(g_dslqLastGoodMatrices));
-    memcpy(g_dslqLastGoodViewport, viewport, sizeof(g_dslqLastGoodViewport));
-    g_dslqLastGoodViewportValid = viewportOK;
-    g_dslqLastGoodCameraValid = true;
-    g_dslqProjectionFrameCache.mapperEpoch = mapperEpoch;
-    g_dslqProjectionFrameCache.matchEpoch = renderEpoch;
-    g_dslqProjectionFrameCache.battle = renderBattle;
-    memcpy(g_dslqProjectionFrameCache.viewProjection, viewProjection,
-           sizeof(viewProjection));
-    memcpy(g_dslqProjectionFrameCache.viewport, viewport,
-           sizeof(viewport));
-    g_dslqProjectionFrameCache.viewportValid = viewportOK;
-    g_dslqProjectionFrameCache.minimap = minimap;
-    g_dslqProjectionFrameCache.hostCamp = hostCamp;
-    g_dslqProjectionFrameCache.valid = true;
+    if (cameraValid) {
+        g_dslqCameraSampleFailureStreak.store(0, std::memory_order_release);
+        ds_lq_multiply_matrices(matrices, matrices + 16, viewProjection);
+        memcpy(g_dslqLastGoodMatrices, matrices, sizeof(g_dslqLastGoodMatrices));
+        memcpy(g_dslqLastGoodViewport, viewport, sizeof(g_dslqLastGoodViewport));
+        g_dslqLastGoodViewportValid = viewportOK;
+        g_dslqLastGoodCameraValid = true;
+        g_dslqProjectionFrameCache.mapperEpoch = mapperEpoch;
+        g_dslqProjectionFrameCache.matchEpoch = renderEpoch;
+        g_dslqProjectionFrameCache.battle = renderBattle;
+        memcpy(g_dslqProjectionFrameCache.viewProjection, viewProjection,
+               sizeof(viewProjection));
+        memcpy(g_dslqProjectionFrameCache.viewport, viewport,
+               sizeof(viewport));
+        g_dslqProjectionFrameCache.viewportValid = viewportOK;
+        g_dslqProjectionFrameCache.minimap = minimap;
+        g_dslqProjectionFrameCache.hostCamp = hostCamp;
+        g_dslqProjectionFrameCache.valid = true;
+    }
     for (int i = 0; i < enemyCount; i++) {
         if (dead[i]) continue;
         if (!positionReadOK[i] || !locationValid[i]) continue;
@@ -4558,6 +4507,7 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                minimap.formCameraViewport,
                sizeof(out[i].minimapFormCameraViewport));
         out[i].minimapRoomType = minimap.roomType;
+        if (!cameraValid) continue;
         out[i].inSight = sightSampleValid[i] && sightVisible[i];
         float u = 0.0f;
         float v = 0.0f;
