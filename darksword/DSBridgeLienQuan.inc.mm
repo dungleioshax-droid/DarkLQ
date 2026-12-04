@@ -4267,34 +4267,34 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
                 &g_dslqFloMovePool, 0x50, moveBody, 0x4A, sizeof(moveBody))) {
             g_dslqFloLastAction = now;
         }
-        if (bestFlowerDistSq <= 1800LL * 1800LL) {
-            if (skillIds[1] && skillCds[1] == 0 &&
-                now - g_dslqFloLastSkill2 >= 0.14) {
-                if (ds_lq_enqueue_skill_message(
-                        framework, hostPlayerId, enemyObjId, skillIds[1], 2)) {
-                    g_dslqFloLastSkill2 = now;
-                    g_dslqFloLastAction = now;
-                }
+        if (bestEnemyDistSq <= 5500LL * 5500LL &&
+            now - g_dslqFloLastAttack >= 0.12) {
+            uint8_t atkBody[8] = {};
+            int8_t start = 1;
+            memcpy(atkBody, &start, sizeof(start));
+            memcpy(atkBody + 0x04, &enemyObjId, sizeof(enemyObjId));
+            bool attacked = ds_lq_enqueue_frame_cmd(
+                framework, battle, hostPlayerId,
+                "MsgUseCommonAttackCommand",
+                &g_dslqFloAttackPool, 0x54, atkBody, 0x4C,
+                sizeof(atkBody));
+            if (!attacked && attackSkillId) {
+                attacked = ds_lq_enqueue_skill_message(
+                    framework, hostPlayerId, enemyObjId,
+                    attackSkillId, 0);
             }
-            if (now - g_dslqFloLastAttack >= 0.16) {
-                uint8_t atkBody[8] = {};
-                int8_t start = 1;
-                memcpy(atkBody, &start, sizeof(start));
-                memcpy(atkBody + 0x04, &enemyObjId, sizeof(enemyObjId));
-                bool attacked = ds_lq_enqueue_frame_cmd(
-                    framework, battle, hostPlayerId,
-                    "MsgUseCommonAttackCommand",
-                    &g_dslqFloAttackPool, 0x54, atkBody, 0x4C,
-                    sizeof(atkBody));
-                if (!attacked && attackSkillId) {
-                    attacked = ds_lq_enqueue_skill_message(
-                        framework, hostPlayerId, enemyObjId,
-                        attackSkillId, 0);
-                }
-                if (attacked) {
-                    g_dslqFloLastAttack = now;
-                    g_dslqFloLastAction = now;
-                }
+            if (attacked) {
+                g_dslqFloLastAttack = now;
+                g_dslqFloLastAction = now;
+            }
+        }
+        if (bestEnemyDistSq <= 4000LL * 4000LL &&
+            skillIds[1] && skillCds[1] == 0 &&
+            now - g_dslqFloLastSkill2 >= 0.12) {
+            if (ds_lq_enqueue_skill_message(
+                    framework, hostPlayerId, enemyObjId, skillIds[1], 2)) {
+                g_dslqFloLastSkill2 = now;
+                g_dslqFloLastAction = now;
             }
         }
         return;
