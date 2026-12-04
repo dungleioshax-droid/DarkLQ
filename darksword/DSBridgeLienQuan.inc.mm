@@ -3773,6 +3773,8 @@ typedef struct {
 } DSLQFrameCmdPoolCache;
 
 static DSLQFrameCmdPoolCache g_dslqFloMovePool = {};
+static DSLQFrameCmdPoolCache g_dslqFloAttackPool = {};
+static DSLQFrameCmdPoolCache g_dslqFloSkillPool = {};
 static uint8_t g_dslqFloMoveSeq = 1;
 static CFAbsoluteTime g_dslqFloLastAction = 0;
 static CFAbsoluteTime g_dslqFloLastSkill1 = 0;
@@ -3782,6 +3784,8 @@ static CFAbsoluteTime g_dslqFloLastAttack = 0;
 
 static void ds_lq_reset_flo_caches(void) {
     g_dslqFloMovePool = {};
+    g_dslqFloAttackPool = {};
+    g_dslqFloSkillPool = {};
     g_dslqFloMoveSeq = 1;
     g_dslqFloLastAction = 0;
     g_dslqFloLastSkill1 = 0;
@@ -3790,9 +3794,10 @@ static void ds_lq_reset_flo_caches(void) {
     g_dslqFloLastAttack = 0;
 }
 
-static bool ds_lq_find_pool_by_class_name(const char *targetName,
+static bool ds_lq_find_pool_by_class_name(const char *targetNamespace,
+                                          const char *targetName,
                                           DSLQFrameCmdPoolCache *cache) {
-    if (!targetName || !cache) return false;
+    if (!targetNamespace || !targetName || !cache) return false;
     if (cache->klass && cache->pool && cache->classId > 0) return true;
     uint64_t repository = ds_lq_singleton_instance_from_methodinfo(
         kDSLienQuanObjectPoolRepositoryMethodInfoRva);
@@ -3826,11 +3831,16 @@ static bool ds_lq_find_pool_by_class_name(const char *targetName,
             uint64_t elementClass = ds_lq_pool_element_class(pool);
             if (!elementClass) continue;
             uint64_t namePtr = ds_lq_read_ptr(elementClass + 0x10);
-            if (!ds_lq_valid(namePtr)) continue;
+            uint64_t nsPtr = ds_lq_read_ptr(elementClass + 0x18);
+            if (!ds_lq_valid(namePtr) || !ds_lq_valid(nsPtr)) continue;
             char nameBuf[48] = {};
-            if (!ds_lq_read(namePtr, nameBuf, sizeof(nameBuf) - 1)) continue;
+            char nsBuf[48] = {};
+            if (!ds_lq_read(namePtr, nameBuf, sizeof(nameBuf) - 1) ||
+                !ds_lq_read(nsPtr, nsBuf, sizeof(nsBuf) - 1)) continue;
             nameBuf[sizeof(nameBuf) - 1] = '\0';
-            if (strcmp(nameBuf, targetName) == 0) {
+            nsBuf[sizeof(nsBuf) - 1] = '\0';
+            if (strcmp(nameBuf, targetName) == 0 &&
+                strcmp(nsBuf, targetNamespace) == 0) {
                 cache->klass = elementClass;
                 cache->pool = pool;
                 cache->classId = wrapperClassId;
@@ -3842,6 +3852,7 @@ static bool ds_lq_find_pool_by_class_name(const char *targetName,
 }
 
 static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
+                                    uint64_t battle,
                                     uint32_t playerId,
                                     const char *className,
                                     DSLQFrameCmdPoolCache *cache,
@@ -3849,11 +3860,12 @@ static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
                                     const void *cmdBody,
                                     size_t cmdBodyOffset,
                                     size_t cmdBodySize) {
-    if (!framework || !playerId || !className || !cache ||
+    if (!framework || !battle || !playerId || !className || !cache ||
         totalPayloadEndOffset <= 0x18 ||
         cmdBodyOffset < 0x18 ||
         cmdBodyOffset + cmdBodySize > totalPayloadEndOffset) return false;
-    if (!ds_lq_find_pool_by_class_name(className, cache)) return false;
+    if (!ds_lq_find_pool_by_class_name(
+            "NucleusDrive.Logic", className, cache)) return false;
 
     uint64_t hostLogic = ds_lq_read_ptr(
         framework + kDSLienQuanKyriosHostLogicOffset);
@@ -3967,6 +3979,14 @@ static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
     memcpy(payload, &priority, sizeof(priority));
     memcpy(payload + 0x10, &targetClassId, sizeof(targetClassId));
     memcpy(payload + 0x14, &playerId, sizeof(playerId));
+    // MsgFrameSyncCmd fields (+0x30 .. +0x48 -> payload +0x18 .. +0x30)
+    uint32_t curFrameNum = 0;
+    (void)ds_lq_read(battle + 0x40ULL, &curFrameNum, sizeof(curFrameNum));
+    uint8_t bActiveAction = 1;
+    uint8_t cmdType = 1;
+    memcpy(payload + 0x18, &bActiveAction, sizeof(bActiveAction));
+    memcpy(payload + 0x1C, &curFrameNum, sizeof(curFrameNum));
+    memcpy(payload + 0x24, &cmdType, sizeof(cmdType));
     if (cmdBody && cmdBodySize > 0) {
         memcpy(payload + (cmdBodyOffset - 0x18), cmdBody, cmdBodySize);
     }
@@ -4243,7 +4263,7 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
         memcpy(moveBody, &flowerDeg, sizeof(flowerDeg));
         moveBody[2] = g_dslqFloMoveSeq++;
         if (ds_lq_enqueue_frame_cmd(
-                framework, hostPlayerId, "MsgMoveDirectionCommand",
+                framework, battle, hostPlayerId, "MsgMoveDirectionCommand",
                 &g_dslqFloMovePool, 0x50, moveBody, 0x4A, sizeof(moveBody))) {
             g_dslqFloLastAction = now;
         }
@@ -4256,10 +4276,22 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
                     g_dslqFloLastAction = now;
                 }
             }
-            if (attackSkillId && now - g_dslqFloLastAttack >= 0.16) {
-                if (ds_lq_enqueue_skill_message(
+            if (now - g_dslqFloLastAttack >= 0.16) {
+                uint8_t atkBody[8] = {};
+                int8_t start = 1;
+                memcpy(atkBody, &start, sizeof(start));
+                memcpy(atkBody + 0x04, &enemyObjId, sizeof(enemyObjId));
+                bool attacked = ds_lq_enqueue_frame_cmd(
+                    framework, battle, hostPlayerId,
+                    "MsgUseCommonAttackCommand",
+                    &g_dslqFloAttackPool, 0x54, atkBody, 0x4C,
+                    sizeof(atkBody));
+                if (!attacked && attackSkillId) {
+                    attacked = ds_lq_enqueue_skill_message(
                         framework, hostPlayerId, enemyObjId,
-                        attackSkillId, 0)) {
+                        attackSkillId, 0);
+                }
+                if (attacked) {
                     g_dslqFloLastAttack = now;
                     g_dslqFloLastAction = now;
                 }
@@ -4268,20 +4300,40 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
         return;
     }
 
-    // No flower on ground: open with Skill 1 or Skill 3, or Skill 2 in melee.
+    // No flower on ground: open with Skill 1 or Skill 3 (directional), or Skill 2 in melee.
     if (skillIds[0] && skillCds[0] == 0 &&
         bestEnemyDistSq <= 6800LL * 6800LL &&
         now - g_dslqFloLastSkill1 >= 0.35) {
-        if (ds_lq_enqueue_skill_message(
-                framework, hostPlayerId, enemyObjId, skillIds[0], 1)) {
+        uint8_t skillBody[13] = {};
+        int32_t slotType = 1;
+        uint8_t touchUse = 1;
+        memcpy(skillBody, &enemyDeg, sizeof(enemyDeg));
+        memcpy(skillBody + 0x04, &slotType, sizeof(slotType));
+        memcpy(skillBody + 0x08, &skillIds[0], sizeof(skillIds[0]));
+        memcpy(skillBody + 0x0C, &touchUse, sizeof(touchUse));
+        if (ds_lq_enqueue_frame_cmd(
+                framework, battle, hostPlayerId,
+                "MsgUseDirectionalSkillCommand",
+                &g_dslqFloSkillPool, 0x5A, skillBody, 0x4C,
+                sizeof(skillBody))) {
             g_dslqFloLastSkill1 = now;
             g_dslqFloLastAction = now;
         }
     } else if (skillIds[2] && skillCds[2] == 0 &&
                bestEnemyDistSq <= 6000LL * 6000LL &&
                now - g_dslqFloLastSkill3 >= 0.35) {
-        if (ds_lq_enqueue_skill_message(
-                framework, hostPlayerId, enemyObjId, skillIds[2], 3)) {
+        uint8_t skillBody[13] = {};
+        int32_t slotType = 3;
+        uint8_t touchUse = 1;
+        memcpy(skillBody, &enemyDeg, sizeof(enemyDeg));
+        memcpy(skillBody + 0x04, &slotType, sizeof(slotType));
+        memcpy(skillBody + 0x08, &skillIds[2], sizeof(skillIds[2]));
+        memcpy(skillBody + 0x0C, &touchUse, sizeof(touchUse));
+        if (ds_lq_enqueue_frame_cmd(
+                framework, battle, hostPlayerId,
+                "MsgUseDirectionalSkillCommand",
+                &g_dslqFloSkillPool, 0x5A, skillBody, 0x4C,
+                sizeof(skillBody))) {
             g_dslqFloLastSkill3 = now;
             g_dslqFloLastAction = now;
         }
@@ -4294,7 +4346,6 @@ static void ds_lq_auto_flo_tick(CFAbsoluteTime now, uint64_t framework,
             g_dslqFloLastAction = now;
         }
     }
-    (void)enemyDeg;
 }
 
 static void ds_lq_confirm_empty_monster_roster(uint64_t battle) {
