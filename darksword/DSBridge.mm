@@ -880,6 +880,8 @@ typedef struct {
     uint64_t actor;
     int32_t hp;
     bool hpSampleValid;
+    int32_t maxHp;
+    bool maxHpSampleValid;
     int32_t ultimateCooldown;
     int32_t talentCooldown;
     int32_t skillCooldown[3];
@@ -914,6 +916,8 @@ typedef struct {
     uint64_t actor;
     int32_t hp;
     bool hpSampleValid;
+    int32_t maxHp;
+    bool maxHpSampleValid;
     bool minimapValid;
     float minimapCenterXPx;
     float minimapCenterYPx;

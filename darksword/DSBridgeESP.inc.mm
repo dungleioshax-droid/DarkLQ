@@ -2378,8 +2378,10 @@ static void ds_hosted_lq_reset_slots(BOOL clearContents) {
            sizeof(g_hostedLQMonsterHasWorldPosition));
     memset(g_hostedLQMonsterHasMapPosition, 0,
            sizeof(g_hostedLQMonsterHasMapPosition));
-    for (int i = 0; i < kDSLQMaxEnemies; i++)
+    for (int i = 0; i < kDSLQMaxEnemies; i++) {
         g_hostedLQLastHealth[i] = INT32_MIN;
+        g_hostedLQMaxHp[i] = 0;
+    }
     for (int i = 0; i < kDSLQMaxMonsters; i++)
         g_hostedLQMonsterLastHealth[i] = INT32_MIN;
     g_hostedLQSlotEpoch = 0;
@@ -2592,7 +2594,10 @@ static void ds_hosted_apply_lq(void) {
         g_hostedLQHeroPlayerIds[slot] = hero.playerId;
         g_hostedLQHeroActors[slot] = hero.actor;
         g_hostedLQHeroLastSeen[slot] = g_hostedLQRenderSequence;
-        if (identityChanged) g_hostedLQHeroHasPosition[slot] = NO;
+        if (identityChanged) {
+            g_hostedLQHeroHasPosition[slot] = NO;
+            g_hostedLQMaxHp[slot] = 0;
+        }
 
         UIImageView *view = g_hostedLQHeroViews[slot];
         UIImageView *minimapView = g_hostedLQMinimapViews[slot];
@@ -2647,10 +2652,19 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQHeroLastPositions[slot] = position;
                     g_hostedLQHeroHasPosition[slot] = YES;
                 }
-                BOOL hpOK = hero.hpSampleValid && hero.hp > 0;
-                if (hpOK && hero.hp > g_hostedLQMaxHp[slot] &&
-                    hero.hp < 200000) g_hostedLQMaxHp[slot] = hero.hp;
-                int32_t maxHp = MAX(g_hostedLQMaxHp[slot], 1);
+                BOOL hpOK = hero.hpSampleValid && hero.hp > 0 && hero.hp < 100000;
+                int32_t liveMaxHp = (hero.maxHpSampleValid && hero.maxHp > 0 &&
+                                     hero.maxHp < 100000) ? hero.maxHp : 0;
+                if (hpOK) {
+                    if (liveMaxHp > 0) {
+                        g_hostedLQMaxHp[slot] = liveMaxHp;
+                    } else if (hero.hp > g_hostedLQMaxHp[slot] &&
+                               (g_hostedLQMaxHp[slot] == 0 ||
+                                hero.hp <= g_hostedLQMaxHp[slot] * 3)) {
+                        g_hostedLQMaxHp[slot] = hero.hp;
+                    }
+                }
+                int32_t maxHp = MAX(g_hostedLQMaxHp[slot], MAX(hero.hp, 1));
                 CGFloat barW = 4.5;
                 CGFloat barH = iconSize + 4.0;
                 barBg.hidden = !hpOK;
@@ -3208,7 +3222,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             CALayer *barBg = [CALayer layer];
             barBg.actions = noAnim;
             barBg.contentsScale = scale;
-            barBg.cornerRadius = 2.0;
+            barBg.cornerRadius = 0.0;
             barBg.backgroundColor =
                 [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
             barBg.borderWidth = 0.5;
@@ -3221,7 +3235,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             CALayer *barFill = [CALayer layer];
             barFill.actions = noAnim;
             barFill.contentsScale = scale;
-            barFill.cornerRadius = 1.5;
+            barFill.cornerRadius = 0.0;
             barFill.backgroundColor =
                 [UIColor colorWithRed:0.15 green:0.95 blue:0.15
                                alpha:0.98].CGColor;

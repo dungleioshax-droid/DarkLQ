@@ -112,6 +112,8 @@ static const uint64_t kDSLienQuanObjWrapperBehaviorOffset = 0x4CULL;
 // dump.cs: ActorLinker.mRealObjID @ 0x148, <bVisible>k__BackingField @ 0x1DD.
 static const uint64_t kDSLienQuanActorLinkerObjectIdOffset = 0x148ULL;
 static const uint64_t kDSLienQuanActorLinkerVisibleOffset = 0x1DDULL;
+static const uint64_t kDSLienQuanActorLinkerValueComponentOffset = 0x28ULL;
+static const uint64_t kDSLienQuanValueLinkerHpTotalOffset = 0x44ULL;
 static const uint64_t kDSLienQuanIl2CppClassInstanceSizeOffset = 0xF8ULL;
 static const uint64_t kDSLienQuanCameraSystemTypeInfoRva = 0x0D0B9AF0ULL;
 static const uint64_t kDSLienQuanLBattleLogicTypeInfoRva = 0x0D0BF8A8ULL;
@@ -362,6 +364,7 @@ typedef struct {
     uint32_t playerId;
     DSLQPinnedSpan motion;
     DSLQPinnedSpan health;
+    DSLQPinnedSpan maxHealth;
     DSLQPinnedSpan behavior;
     DSLQPinnedSpan sight;
     DSLQPinnedSpan skillCooldown[3];
@@ -377,6 +380,7 @@ typedef struct {
     int32_t actorCamp;
     DSLQPinnedSpan motion;
     DSLQPinnedSpan health;
+    DSLQPinnedSpan maxHealth;
     DSLQPinnedSpan recycled;
     DSLQPinnedSpan destroyed;
     // Visual transform position (gameObject.m_Transform.position). Empty when
@@ -502,6 +506,7 @@ static void ds_lq_unpin_span(const DSLQPinnedSpan &span) {
 static void ds_lq_release_enemy_pins(const DSLQEnemyReadSource &enemy) {
     ds_lq_unpin_span(enemy.motion);
     ds_lq_unpin_span(enemy.health);
+    ds_lq_unpin_span(enemy.maxHealth);
     ds_lq_unpin_span(enemy.behavior);
     ds_lq_unpin_span(enemy.sight);
     for (int k = 0; k < 3; k++)
@@ -1784,6 +1789,14 @@ static int ds_lq_attach_sight_sources(DSLQEnemyReadSource sources[5],
                     candidates[candidate] +
                         kDSLienQuanActorLinkerVisibleOffset,
                     sizeof(uint8_t), &sources[root].sight)) {
+                uint64_t valueComp = ds_lq_read_ptr(
+                    candidates[candidate] +
+                    kDSLienQuanActorLinkerValueComponentOffset);
+                if (ds_lq_valid(valueComp) && !(valueComp & 0x7ULL)) {
+                    (void)ds_lq_pin_span(
+                        valueComp + kDSLienQuanValueLinkerHpTotalOffset,
+                        sizeof(int32_t), &sources[root].maxHealth);
+                }
                 attached++;
                 break;
             }
@@ -4335,6 +4348,12 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                                        sizeof(rawHp));
             if (out[i].hpSampleValid)
                 out[i].hp = ds_lq_cryptic_int32_value(rawHp);
+            int32_t rawMaxHp = 0;
+            out[i].maxHpSampleValid = source.enemies[i].maxHealth.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].maxHealth, &rawMaxHp,
+                                       sizeof(rawMaxHp));
+            if (out[i].maxHpSampleValid)
+                out[i].maxHp = rawMaxHp;
             for (int k = 0; k < 3; k++) {
                 DSLQLQCrypticInt32 rawSkill = {};
                 out[i].skillCooldownValid[k] =
