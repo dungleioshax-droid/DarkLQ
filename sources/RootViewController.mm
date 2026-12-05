@@ -249,6 +249,15 @@ static BOOL IsPUBGProcessRunning(void) {
     UILabel *_espRowTitleLabel;
     UILabel *_espRowValLabel;
 
+    // Home Features Card
+    UILabel *_homeFeaturesSectionLabel;
+    UILabel *_feat1TitleLabel;
+    UILabel *_feat1ValLabel;
+    UILabel *_feat2TitleLabel;
+    UILabel *_feat2ValLabel;
+    UILabel *_feat3TitleLabel;
+    UILabel *_feat3ValLabel;
+
     // Setting localized labels
     UILabel *_settingTitleLabel;
     UILabel *_langHeaderLabel;
@@ -628,6 +637,76 @@ static BOOL IsPUBGProcessRunning(void) {
     _espRowValLabel.textAlignment = NSTextAlignmentRight;
     [statusCard addSubview:_espRowValLabel];
 
+    // --------------------------------------------------- section 2: features
+    _homeFeaturesSectionLabel = [[UILabel alloc] init];
+    _homeFeaturesSectionLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _homeFeaturesSectionLabel.textColor = DSColorTextSecondary();
+    _homeFeaturesSectionLabel.font = DSFontBody(12.5, UIFontWeightRegular);
+    [_homeView addSubview:_homeFeaturesSectionLabel];
+
+    UIView *featuresCard = [[UIView alloc] init];
+    featuresCard.translatesAutoresizingMaskIntoConstraints = NO;
+    DSApplyCard(featuresCard, DSRadiusCard);
+    [_homeView addSubview:featuresCard];
+
+    UIView *feat1IconBox = makeSettingsIcon(@"eye.fill", DSColorInfo(), nil);
+    [featuresCard addSubview:feat1IconBox];
+
+    _feat1TitleLabel = [[UILabel alloc] init];
+    _feat1TitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _feat1TitleLabel.textColor = DSColorTextPrimary();
+    _feat1TitleLabel.font = DSFontBody(16.0, UIFontWeightRegular);
+    [featuresCard addSubview:_feat1TitleLabel];
+
+    _feat1ValLabel = [[UILabel alloc] init];
+    _feat1ValLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _feat1ValLabel.textColor = DSColorTextSecondary();
+    _feat1ValLabel.font = DSFontBody(15.0, UIFontWeightRegular);
+    _feat1ValLabel.textAlignment = NSTextAlignmentRight;
+    [featuresCard addSubview:_feat1ValLabel];
+
+    UIView *featSep1 = [[UIView alloc] init];
+    featSep1.translatesAutoresizingMaskIntoConstraints = NO;
+    featSep1.backgroundColor = DSColorHairline();
+    [featuresCard addSubview:featSep1];
+
+    UIView *feat2IconBox = makeSettingsIcon(@"timer", DSColorWarning(), nil);
+    [featuresCard addSubview:feat2IconBox];
+
+    _feat2TitleLabel = [[UILabel alloc] init];
+    _feat2TitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _feat2TitleLabel.textColor = DSColorTextPrimary();
+    _feat2TitleLabel.font = DSFontBody(16.0, UIFontWeightRegular);
+    [featuresCard addSubview:_feat2TitleLabel];
+
+    _feat2ValLabel = [[UILabel alloc] init];
+    _feat2ValLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _feat2ValLabel.textColor = DSColorTextSecondary();
+    _feat2ValLabel.font = DSFontBody(15.0, UIFontWeightRegular);
+    _feat2ValLabel.textAlignment = NSTextAlignmentRight;
+    [featuresCard addSubview:_feat2ValLabel];
+
+    UIView *featSep2 = [[UIView alloc] init];
+    featSep2.translatesAutoresizingMaskIntoConstraints = NO;
+    featSep2.backgroundColor = DSColorHairline();
+    [featuresCard addSubview:featSep2];
+
+    UIView *feat3IconBox = makeSettingsIcon(@"bolt.shield.fill", DSColorSuccess(), nil);
+    [featuresCard addSubview:feat3IconBox];
+
+    _feat3TitleLabel = [[UILabel alloc] init];
+    _feat3TitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _feat3TitleLabel.textColor = DSColorTextPrimary();
+    _feat3TitleLabel.font = DSFontBody(16.0, UIFontWeightRegular);
+    [featuresCard addSubview:_feat3TitleLabel];
+
+    _feat3ValLabel = [[UILabel alloc] init];
+    _feat3ValLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    _feat3ValLabel.textColor = DSColorTextSecondary();
+    _feat3ValLabel.font = DSFontBody(15.0, UIFontWeightRegular);
+    _feat3ValLabel.textAlignment = NSTextAlignmentRight;
+    [featuresCard addSubview:_feat3ValLabel];
+
     // -------------------------------------------------------------- CTA button
     _mainButton = [MainButton buttonWithType:UIButtonTypeSystem];
     _mainButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -715,17 +794,61 @@ static BOOL IsPUBGProcessRunning(void) {
         [_espRowValLabel.centerYAnchor constraintEqualToAnchor:espIconBox.centerYAnchor],
         [_espRowValLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_espRowTitleLabel.trailingAnchor constant:8.0],
 
-        [_mainButton.topAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:16.0],
+        [_homeFeaturesSectionLabel.topAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:20.0],
+        [_homeFeaturesSectionLabel.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter + 14.0],
+        [_homeFeaturesSectionLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter],
+
+        [featuresCard.topAnchor constraintEqualToAnchor:_homeFeaturesSectionLabel.bottomAnchor constant:6.0],
+        [featuresCard.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter],
+        [featuresCard.trailingAnchor constraintEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter],
+        [featuresCard.heightAnchor constraintEqualToConstant:134.0],
+
+        [feat1IconBox.leadingAnchor constraintEqualToAnchor:featuresCard.leadingAnchor constant:16.0],
+        [feat1IconBox.topAnchor constraintEqualToAnchor:featuresCard.topAnchor constant:7.5],
+        [_feat1TitleLabel.leadingAnchor constraintEqualToAnchor:feat1IconBox.trailingAnchor constant:14.0],
+        [_feat1TitleLabel.centerYAnchor constraintEqualToAnchor:feat1IconBox.centerYAnchor],
+        [_feat1ValLabel.trailingAnchor constraintEqualToAnchor:featuresCard.trailingAnchor constant:-16.0],
+        [_feat1ValLabel.centerYAnchor constraintEqualToAnchor:feat1IconBox.centerYAnchor],
+        [_feat1ValLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_feat1TitleLabel.trailingAnchor constant:8.0],
+
+        [featSep1.topAnchor constraintEqualToAnchor:featuresCard.topAnchor constant:44.5],
+        [featSep1.leadingAnchor constraintEqualToAnchor:featuresCard.leadingAnchor constant:59.0],
+        [featSep1.trailingAnchor constraintEqualToAnchor:featuresCard.trailingAnchor],
+        [featSep1.heightAnchor constraintEqualToConstant:0.5],
+
+        [feat2IconBox.leadingAnchor constraintEqualToAnchor:featuresCard.leadingAnchor constant:16.0],
+        [feat2IconBox.topAnchor constraintEqualToAnchor:featSep1.bottomAnchor constant:7.5],
+        [_feat2TitleLabel.leadingAnchor constraintEqualToAnchor:feat2IconBox.trailingAnchor constant:14.0],
+        [_feat2TitleLabel.centerYAnchor constraintEqualToAnchor:feat2IconBox.centerYAnchor],
+        [_feat2ValLabel.trailingAnchor constraintEqualToAnchor:featuresCard.trailingAnchor constant:-16.0],
+        [_feat2ValLabel.centerYAnchor constraintEqualToAnchor:feat2IconBox.centerYAnchor],
+        [_feat2ValLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_feat2TitleLabel.trailingAnchor constant:8.0],
+
+        [featSep2.topAnchor constraintEqualToAnchor:featuresCard.topAnchor constant:89.5],
+        [featSep2.leadingAnchor constraintEqualToAnchor:featuresCard.leadingAnchor constant:59.0],
+        [featSep2.trailingAnchor constraintEqualToAnchor:featuresCard.trailingAnchor],
+        [featSep2.heightAnchor constraintEqualToConstant:0.5],
+
+        [feat3IconBox.leadingAnchor constraintEqualToAnchor:featuresCard.leadingAnchor constant:16.0],
+        [feat3IconBox.topAnchor constraintEqualToAnchor:featSep2.bottomAnchor constant:7.5],
+        [_feat3TitleLabel.leadingAnchor constraintEqualToAnchor:feat3IconBox.trailingAnchor constant:14.0],
+        [_feat3TitleLabel.centerYAnchor constraintEqualToAnchor:feat3IconBox.centerYAnchor],
+        [_feat3ValLabel.trailingAnchor constraintEqualToAnchor:featuresCard.trailingAnchor constant:-16.0],
+        [_feat3ValLabel.centerYAnchor constraintEqualToAnchor:feat3IconBox.centerYAnchor],
+        [_feat3ValLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_feat3TitleLabel.trailingAnchor constant:8.0],
+
+        [_mainButton.topAnchor constraintGreaterThanOrEqualToAnchor:featuresCard.bottomAnchor constant:16.0],
         [_mainButton.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter],
         [_mainButton.trailingAnchor constraintEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter],
-        [_mainButton.heightAnchor constraintEqualToConstant:50.0],
+        [_mainButton.heightAnchor constraintEqualToConstant:52.0],
 
         [_mainBtnSpinner.centerYAnchor constraintEqualToAnchor:_mainButton.centerYAnchor],
         [_mainBtnSpinner.trailingAnchor constraintEqualToAnchor:_mainButton.titleLabel.leadingAnchor constant:-10.0],
 
-        [_buttonSubLabel.topAnchor constraintEqualToAnchor:_mainButton.bottomAnchor constant:6.0],
+        [_buttonSubLabel.topAnchor constraintEqualToAnchor:_mainButton.bottomAnchor constant:8.0],
         [_buttonSubLabel.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter],
         [_buttonSubLabel.trailingAnchor constraintEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter],
+        [_buttonSubLabel.bottomAnchor constraintEqualToAnchor:_homeView.bottomAnchor constant:-18.0],
     ]];
 }
 
@@ -1246,6 +1369,14 @@ static BOOL IsPUBGProcessRunning(void) {
     _kernelRowTitleLabel.text = @"DarkSword Kernel";
     _espRowTitleLabel.text = isEN ? @"ESP Graphics" : @"Đồ hoạ ESP";
     _espRowValLabel.text = @"120 FPS Metal";
+
+    _homeFeaturesSectionLabel.text = isEN ? @"FEATURES" : @"TÍNH NĂNG";
+    _feat1TitleLabel.text = isEN ? @"ESP & Minimap" : @"ESP & Bản đồ nhỏ";
+    _feat1ValLabel.text = isEN ? @"Live" : @"Trực tiếp";
+    _feat2TitleLabel.text = isEN ? @"Skill Cooldowns" : @"Hồi chiêu & Phép";
+    _feat2ValLabel.text = isEN ? @"All Heroes" : @"Tất cả tướng";
+    _feat3TitleLabel.text = isEN ? @"Auto Smite" : @"Tự động Trừng Trị";
+    _feat3ValLabel.text = isEN ? @"Monster HP" : @"Canh máu quái";
 
     NSString *iosVer = @"";
     NSString *dsStatus = @"";
