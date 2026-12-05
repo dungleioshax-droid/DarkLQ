@@ -1806,9 +1806,6 @@ static BOOL g_hostedLQHeroHasMinimapPosition[5] = {};
 static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CATextLayer *g_hostedLQHealthLabels[5] = {};
-static CALayer *g_hostedLQHealthBarBg[5] = {};
-static CALayer *g_hostedLQHealthBarFill[5] = {};
-static int32_t g_hostedLQMaxHp[5] = {};
 static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CALayer *g_hostedLQSummonerIcons[5][2] = {};
 static CALayer *g_hostedLQSummonerDimOverlays[5][2] = {};
@@ -2156,7 +2153,29 @@ static UIImage *ds_lq_decode_hero_image(uint32_t heroId) {
         image = [UIImage imageWithData:data];
         break;
     }
-    if (!image) return nil;
+    if (!image) {
+        UIGraphicsImageRenderer *renderer =
+            [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(64.0, 64.0)];
+        image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGRect rect = CGRectMake(0.0, 0.0, 64.0, 64.0);
+            [[UIColor colorWithRed:0.14 green:0.08 blue:0.20 alpha:1.0] setFill];
+            CGContextFillEllipseInRect(ctx.CGContext, rect);
+            [[UIColor colorWithRed:0.78 green:0.25 blue:0.92 alpha:1.0] setStroke];
+            CGContextSetLineWidth(ctx.CGContext, 4.0);
+            CGContextStrokeEllipseInRect(ctx.CGContext, CGRectInset(rect, 2.0, 2.0));
+            NSString *label = [NSString stringWithFormat:@"%u", heroId];
+            UIFont *font = [UIFont boldSystemFontOfSize:(label.length > 3 ? 16.0 : 20.0)];
+            NSDictionary *attrs = @{
+                NSFontAttributeName: font,
+                NSForegroundColorAttributeName: UIColor.whiteColor,
+            };
+            CGSize sz = [label sizeWithAttributes:attrs];
+            [label drawAtPoint:CGPointMake((64.0 - sz.width) * 0.5,
+                                           (64.0 - sz.height) * 0.5)
+                withAttributes:attrs];
+        }];
+        if (!image) return nil;
+    }
 
     // Force bitmap decode away from the display callback. CALayer uses the
     // CGImage pixels directly, so UIImage's logical scale is not relevant.
@@ -2314,8 +2333,6 @@ static void ds_hosted_lq_hide_all(void) {
         if (statusView && !statusView.hidden) statusView.hidden = YES;
         if (g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
-        if (g_hostedLQHealthBarBg[i]) g_hostedLQHealthBarBg[i].hidden = YES;
-        if (g_hostedLQHealthBarFill[i]) g_hostedLQHealthBarFill[i].hidden = YES;
         for (int k = 0; k < 2; k++) {
             if (g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
@@ -2380,7 +2397,6 @@ static void ds_hosted_lq_reset_slots(BOOL clearContents) {
            sizeof(g_hostedLQMonsterHasMapPosition));
     for (int i = 0; i < kDSLQMaxEnemies; i++) {
         g_hostedLQLastHealth[i] = INT32_MIN;
-        g_hostedLQMaxHp[i] = 0;
     }
     for (int i = 0; i < kDSLQMaxMonsters; i++)
         g_hostedLQMonsterLastHealth[i] = INT32_MIN;
@@ -2596,7 +2612,6 @@ static void ds_hosted_apply_lq(void) {
         g_hostedLQHeroLastSeen[slot] = g_hostedLQRenderSequence;
         if (identityChanged) {
             g_hostedLQHeroHasPosition[slot] = NO;
-            g_hostedLQMaxHp[slot] = 0;
         }
 
         UIImageView *view = g_hostedLQHeroViews[slot];
@@ -2637,11 +2652,7 @@ static void ds_hosted_apply_lq(void) {
             CGPoint position = CGPointMake(hero.u * width, hero.v * height);
             heroPosition = position;
             const CGFloat iconSize = kDSLQHeroIconSize;
-            if (g_hostedLQHealthLabels[slot])
-                g_hostedLQHealthLabels[slot].hidden = YES;
-
-            CALayer *barBg = g_hostedLQHealthBarBg[slot];
-            CALayer *barFill = g_hostedLQHealthBarFill[slot];
+            CATextLayer *healthLabel = g_hostedLQHealthLabels[slot];
             if (!heroHidden) {
                 if (!g_hostedLQHeroHasPosition[slot] ||
                     !CGPointEqualToPoint(g_hostedLQHeroLastPositions[slot],
@@ -2652,35 +2663,21 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQHeroLastPositions[slot] = position;
                     g_hostedLQHeroHasPosition[slot] = YES;
                 }
-                BOOL hpOK = hero.hpSampleValid && hero.hp > 0 && hero.hp < 100000;
-                int32_t liveMaxHp = (hero.maxHpSampleValid && hero.maxHp > 0 &&
-                                     hero.maxHp < 100000) ? hero.maxHp : 0;
-                if (hpOK) {
-                    if (liveMaxHp > 0) {
-                        g_hostedLQMaxHp[slot] = liveMaxHp;
-                    } else if (hero.hp > g_hostedLQMaxHp[slot] &&
-                               (g_hostedLQMaxHp[slot] == 0 ||
-                                hero.hp <= g_hostedLQMaxHp[slot] * 3)) {
-                        g_hostedLQMaxHp[slot] = hero.hp;
+                if (hero.hpSampleValid && hero.hp > 0 && healthLabel) {
+                    if (g_hostedLQLastHealth[slot] != hero.hp) {
+                        healthLabel.string = [NSString stringWithFormat:@"%d",
+                                                                      hero.hp];
+                        g_hostedLQLastHealth[slot] = hero.hp;
                     }
-                }
-                int32_t maxHp = MAX(g_hostedLQMaxHp[slot], MAX(hero.hp, 1));
-                CGFloat barW = 4.5;
-                CGFloat barH = iconSize + 4.0;
-                barBg.hidden = !hpOK;
-                barFill.hidden = !hpOK;
-                if (hpOK) {
-                    barBg.frame = CGRectMake(position.x - iconSize * 0.5 - 5.0 - barW,
-                                             position.y - barH * 0.5, barW, barH);
-                    CGFloat ratio = MIN(1.0, MAX(0.0,
-                        (CGFloat)hero.hp / (CGFloat)maxHp));
-                    barFill.frame = CGRectMake(0.0, barH * (1.0 - ratio),
-                                               barW, barH * ratio);
-                    g_hostedLQLastHealth[slot] = hero.hp;
+                    healthLabel.frame = CGRectMake(
+                        position.x - 36.0, position.y - iconSize * 0.5 - 20.0,
+                        72.0, 18.0);
+                    healthLabel.hidden = NO;
+                } else {
+                    if (healthLabel) healthLabel.hidden = YES;
                 }
             } else {
-                if (barBg) barBg.hidden = YES;
-                if (barFill) barFill.hidden = YES;
+                if (healthLabel) healthLabel.hidden = YES;
             }
             BOOL showSummoner = ds_lq_show_summoner_enabled();
             const CGFloat skillSize = 18.0;
@@ -2694,6 +2691,27 @@ static void ds_hosted_apply_lq(void) {
                 CATextLayer *sLabel = g_hostedLQSkillLabels[slot][k];
                 if (!sIcon) continue;
                 UIImage *sImg = DSLQSkillIconForHeroCached(hero.configId, k);
+                if (!sImg && hero.configId != 0) {
+                    static UIImage *fallbackSkills[3] = {};
+                    if (!fallbackSkills[k]) {
+                        UIGraphicsImageRenderer *r =
+                            [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(36.0, 36.0)];
+                        fallbackSkills[k] = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+                            [[UIColor colorWithRed:0.16 green:0.16 blue:0.20 alpha:1.0] setFill];
+                            CGContextFillEllipseInRect(ctx.CGContext, CGRectMake(0, 0, 36, 36));
+                            NSString *t = [NSString stringWithFormat:@"S%d", k + 1];
+                            NSDictionary *a = @{
+                                NSFontAttributeName: [UIFont boldSystemFontOfSize:14.0],
+                                NSForegroundColorAttributeName: [UIColor colorWithWhite:0.85 alpha:1.0],
+                            };
+                            CGSize sz = [t sizeWithAttributes:a];
+                            [t drawAtPoint:CGPointMake((36.0 - sz.width) * 0.5,
+                                                       (36.0 - sz.height) * 0.5)
+                                withAttributes:a];
+                        }];
+                    }
+                    sImg = fallbackSkills[k];
+                }
                 BOOL sValid = sImg != nil;
                 sIcon.hidden = !sValid;
                 if (!sValid) {
@@ -2776,10 +2794,6 @@ static void ds_hosted_apply_lq(void) {
         } else {
             if (g_hostedLQHealthLabels[slot])
                 g_hostedLQHealthLabels[slot].hidden = YES;
-            if (g_hostedLQHealthBarBg[slot])
-                g_hostedLQHealthBarBg[slot].hidden = YES;
-            if (g_hostedLQHealthBarFill[slot])
-                g_hostedLQHealthBarFill[slot].hidden = YES;
             for (int k = 0; k < 3; k++) {
                 if (g_hostedLQSkillIcons[slot][k])
                     g_hostedLQSkillIcons[slot][k].hidden = YES;
@@ -2853,10 +2867,6 @@ static void ds_hosted_apply_lq(void) {
         }
         if (!touched[i] && g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
-        if (!touched[i] && g_hostedLQHealthBarBg[i])
-            g_hostedLQHealthBarBg[i].hidden = YES;
-        if (!touched[i] && g_hostedLQHealthBarFill[i])
-            g_hostedLQHealthBarFill[i].hidden = YES;
         for (int k = 0; k < 3; k++) {
             if (!touched[i] && g_hostedLQSkillIcons[i][k])
                 g_hostedLQSkillIcons[i][k].hidden = YES;
@@ -3218,30 +3228,6 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             healthLabel.hidden = YES;
             [g_hostedLayer addSublayer:healthLabel];
             g_hostedLQHealthLabels[i] = healthLabel;
-
-            CALayer *barBg = [CALayer layer];
-            barBg.actions = noAnim;
-            barBg.contentsScale = scale;
-            barBg.cornerRadius = 0.0;
-            barBg.backgroundColor =
-                [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
-            barBg.borderWidth = 0.5;
-            barBg.borderColor =
-                [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
-            barBg.hidden = YES;
-            [g_hostedLayer addSublayer:barBg];
-            g_hostedLQHealthBarBg[i] = barBg;
-
-            CALayer *barFill = [CALayer layer];
-            barFill.actions = noAnim;
-            barFill.contentsScale = scale;
-            barFill.cornerRadius = 0.0;
-            barFill.backgroundColor =
-                [UIColor colorWithRed:0.15 green:0.95 blue:0.15
-                               alpha:0.98].CGColor;
-            barFill.hidden = YES;
-            [barBg addSublayer:barFill];
-            g_hostedLQHealthBarFill[i] = barFill;
 
             for (int k = 0; k < 3; k++) {
                 CALayer *sIcon = [CALayer layer];
