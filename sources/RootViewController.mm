@@ -249,13 +249,6 @@ static BOOL IsPUBGProcessRunning(void) {
     UILabel *_espRowTitleLabel;
     UILabel *_espRowValLabel;
 
-    // Home Console Terminal
-    UIView *_consoleCard;
-    UILabel *_consoleHeaderLabel;
-    UIButton *_consoleClearButton;
-    UITextView *_consoleTextView;
-    NSMutableAttributedString *_consoleLogStorage;
-
     // Setting localized labels
     UILabel *_settingTitleLabel;
     UILabel *_langHeaderLabel;
@@ -664,38 +657,6 @@ static BOOL IsPUBGProcessRunning(void) {
     _buttonSubLabel.numberOfLines = 1;
     [_homeView addSubview:_buttonSubLabel];
 
-    // --------------------------------------------------- section 2 header
-    _consoleHeaderLabel = [[UILabel alloc] init];
-    _consoleHeaderLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    _consoleHeaderLabel.textColor = DSColorTextSecondary();
-    _consoleHeaderLabel.font = DSFontBody(12.5, UIFontWeightRegular);
-    _consoleHeaderLabel.text = @"ACTIVITY LOG";
-    [_homeView addSubview:_consoleHeaderLabel];
-
-    _consoleClearButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _consoleClearButton.translatesAutoresizingMaskIntoConstraints = NO;
-    _consoleClearButton.titleLabel.font = DSFontBody(13.0, UIFontWeightRegular);
-    [_consoleClearButton setTitleColor:DSColorAccent() forState:UIControlStateNormal];
-    [_consoleClearButton addTarget:self action:@selector(clearConsoleTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [_homeView addSubview:_consoleClearButton];
-
-    // ------------------------------------------------------------ console card
-    _consoleCard = [[UIView alloc] init];
-    _consoleCard.translatesAutoresizingMaskIntoConstraints = NO;
-    DSApplyCard(_consoleCard, DSRadiusCard);
-    [_homeView addSubview:_consoleCard];
-
-    _consoleTextView = [[UITextView alloc] init];
-    _consoleTextView.translatesAutoresizingMaskIntoConstraints = NO;
-    _consoleTextView.backgroundColor = UIColor.clearColor;
-    _consoleTextView.editable = NO;
-    _consoleTextView.selectable = NO;
-    _consoleTextView.showsVerticalScrollIndicator = YES;
-    _consoleTextView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
-    _consoleTextView.textContainerInset = UIEdgeInsetsMake(10, 12, 10, 12);
-    _consoleTextView.scrollEnabled = YES;
-    [_consoleCard addSubview:_consoleTextView];
-
     // ---------------------------------------------------------------- layout
     [NSLayoutConstraint activateConstraints:@[
         [_homeTitleLabel.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter],
@@ -765,22 +726,6 @@ static BOOL IsPUBGProcessRunning(void) {
         [_buttonSubLabel.topAnchor constraintEqualToAnchor:_mainButton.bottomAnchor constant:6.0],
         [_buttonSubLabel.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter],
         [_buttonSubLabel.trailingAnchor constraintEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter],
-
-        [_consoleHeaderLabel.topAnchor constraintEqualToAnchor:_buttonSubLabel.bottomAnchor constant:16.0],
-        [_consoleHeaderLabel.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter + 14.0],
-
-        [_consoleClearButton.trailingAnchor constraintEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter - 6.0],
-        [_consoleClearButton.centerYAnchor constraintEqualToAnchor:_consoleHeaderLabel.centerYAnchor],
-
-        [_consoleCard.topAnchor constraintEqualToAnchor:_consoleHeaderLabel.bottomAnchor constant:6.0],
-        [_consoleCard.leadingAnchor constraintEqualToAnchor:_contentColumn.leadingAnchor constant:DSGutter],
-        [_consoleCard.trailingAnchor constraintEqualToAnchor:_contentColumn.trailingAnchor constant:-DSGutter],
-        [_consoleCard.bottomAnchor constraintEqualToAnchor:_homeView.bottomAnchor constant:-12.0],
-
-        [_consoleTextView.topAnchor constraintEqualToAnchor:_consoleCard.topAnchor],
-        [_consoleTextView.leadingAnchor constraintEqualToAnchor:_consoleCard.leadingAnchor],
-        [_consoleTextView.trailingAnchor constraintEqualToAnchor:_consoleCard.trailingAnchor],
-        [_consoleTextView.bottomAnchor constraintEqualToAnchor:_consoleCard.bottomAnchor],
     ]];
 }
 
@@ -1213,90 +1158,7 @@ static BOOL IsPUBGProcessRunning(void) {
     ]];
 }
 
-#pragma mark - Console Logging and Pulse Helpers
-
-- (void)appendConsoleLog:(NSString *)tag message:(NSString *)msg tagColor:(UIColor *)color
-{
-    if (!_consoleTextView) return;
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSDateFormatter *df = [[NSDateFormatter alloc] init];
-        [df setDateFormat:@"HH:mm:ss"];
-        NSString *timeStr = [df stringFromDate:[NSDate date]];
-
-        NSMutableAttributedString *line = [[NSMutableAttributedString alloc] init];
-
-        // Timestamp [HH:mm:ss]
-        NSDictionary *timeAttrs = @{
-            NSForegroundColorAttributeName: DSColorTextTertiary(),
-            NSFontAttributeName: DSFontMono(10.0, UIFontWeightRegular),
-        };
-        [line appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"[%@] ", timeStr] attributes:timeAttrs]];
-
-        // Tag [TAG]
-        NSDictionary *tagAttrs = @{
-            NSForegroundColorAttributeName: color ?: DSColorAccent(),
-            NSFontAttributeName: DSFontMono(10.0, UIFontWeightBold),
-        };
-        [line appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"[%@] ", tag] attributes:tagAttrs]];
-
-        // Message
-        NSDictionary *msgAttrs = @{
-            NSForegroundColorAttributeName: [UIColor colorWithRed:0.796 green:0.831 blue:0.878 alpha:1.0],
-            NSFontAttributeName: DSFontMono(10.5, UIFontWeightRegular),
-        };
-        [line appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n", msg] attributes:msgAttrs]];
-
-        if (!self->_consoleLogStorage) {
-            self->_consoleLogStorage = [[NSMutableAttributedString alloc] init];
-        }
-        [self->_consoleLogStorage appendAttributedString:line];
-
-        self->_consoleTextView.attributedText = self->_consoleLogStorage;
-
-        if (self->_consoleTextView.text.length > 0) {
-            NSRange bottom = NSMakeRange(self->_consoleTextView.text.length - 1, 1);
-            [self->_consoleTextView scrollRangeToVisible:bottom];
-        }
-    });
-}
-
-- (void)startPulseAnimation:(UIView *)view
-{
-    if (!view) return;
-    [UIView animateWithDuration:0.9 delay:0 options:UIViewAnimationOptionAutoreverse | UIViewAnimationOptionRepeat | UIViewAnimationOptionCurveEaseInOut animations:^{
-        view.alpha = 0.25f;
-    } completion:nil];
-}
-
-- (void)seedBootLogs
-{
-    BOOL isEN = IsEnglish();
-    NSString *iosVer = @"";
-    NSString *dsStatus = @"";
-    BOOL isSupported = CheckDarkSwordSupport(&iosVer, &dsStatus);
-
-    [self appendConsoleLog:@"SYS" message:(isEN ? @"DarkLQ Core Loader v1.0-1 initialized" : @"Hệ thống DarkLQ Core v1.0-1 khởi động") tagColor:DSColorInfo()];
-    [self appendConsoleLog:@"INFO" message:[NSString stringWithFormat:isEN ? @"Host OS: iOS %@ detected" : @"Thiết bị: iOS %@ đã nhận diện", [[UIDevice currentDevice] systemVersion]] tagColor:DSColorAccent()];
-    if (isSupported) {
-        [self appendConsoleLog:@"OK" message:(isEN ? @"Kernel Compatibility: PASSED (DarkSword supported)" : @"Tương thích Kernel: ĐẠT (Hỗ trợ DarkSword)") tagColor:DSColorSuccess()];
-    } else {
-        [self appendConsoleLog:@"WARN" message:(isEN ? @"Kernel Compatibility: WARNING (iOS unsupported)" : @"Tương thích Kernel: CẢNH BÁO (iOS chưa hỗ trợ)") tagColor:DSColorDanger()];
-    }
-    [self appendConsoleLog:@"KERN" message:(isEN ? @"DarkSword kernel driver: Direct R/W active" : @"DarkSword Kernel driver: Kích hoạt bộ nhớ R/W") tagColor:DSColorWarning()];
-    [self appendConsoleLog:@"ESP" message:(isEN ? @"Metal 120 FPS rendering pipeline ready" : @"Engine hiển thị đồ hoạ Metal 120 FPS sẵn sàng") tagColor:DSColorAccent()];
-    [self appendConsoleLog:@"AOV" message:(isEN ? @"Target binary: kgvn" : @"Mục tiêu gắn kết: kgvn") tagColor:DSColorWarning()];
-    [self appendConsoleLog:@"INFO" message:(isEN ? @"Ready. Tap OPEN HUD to attach." : @"Hệ thống sẵn sàng. Nhấn OPEN HUD để bắt đầu.") tagColor:DSColorAccent()];
-}
-
-- (void)clearConsoleTapped:(id)sender
-{
-    if (_impactFeedbackGenerator) [_impactFeedbackGenerator impactOccurred];
-    _consoleLogStorage = [[NSMutableAttributedString alloc] init];
-    _consoleTextView.attributedText = _consoleLogStorage;
-    BOOL isEN = IsEnglish();
-    [self appendConsoleLog:@"SYS" message:(isEN ? @"Console cleared. System ready." : @"Đã xoá nhật ký. Hệ thống sẵn sàng.") tagColor:DSColorInfo()];
-}
+#pragma mark - Language & Settings Helpers
 
 - (void)syncLanguageControlAnimated:(BOOL)animated
 {
@@ -1412,11 +1274,6 @@ static BOOL IsPUBGProcessRunning(void) {
         _buttonSubLabel.text = isEN ? @"Tap to launch in-game ESP menu" : @"Nhấn để bật menu ESP trong game";
     }
 
-    _consoleHeaderLabel.text = isEN ? @"ACTIVITY LOG" : @"NHẬT KÝ HOẠT ĐỘNG";
-    if (_consoleClearButton) {
-        [_consoleClearButton setTitle:(isEN ? @"Clear" : @"Xoá") forState:UIControlStateNormal];
-    }
-
     // Setting tab
     _settingTitleLabel.text = isEN ? @"Settings" : @"Cài đặt";
     _langHeaderLabel.text = isEN ? @"LANGUAGE" : @"NGÔN NGỮ";
@@ -1466,7 +1323,6 @@ static BOOL IsPUBGProcessRunning(void) {
     _impactFeedbackGenerator = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
 
     [self registerNotifications];
-    [self seedBootLogs];
 }
 
 - (void)dealloc
@@ -1517,8 +1373,6 @@ static BOOL IsPUBGProcessRunning(void) {
         self->_mainButton.contentEdgeInsets = UIEdgeInsetsMake(0, 24, 0, 0);
     });
 
-    [self appendConsoleLog:@"KERN" message:(isEN ? @"Attaching DarkSword kernel hooks..." : @"Đang nạp bộ nhớ qua DarkSword Kernel...") tagColor:DSColorWarning()];
-
     [self setHUDEnabled:YES];
 
     [_impactFeedbackGenerator prepare];
@@ -1537,9 +1391,6 @@ static BOOL IsPUBGProcessRunning(void) {
             [strongSelf.backgroundView setUserInteractionEnabled:YES];
         });
         [strongSelf->_impactFeedbackGenerator impactOccurred];
-
-        BOOL isEN = IsEnglish();
-        [strongSelf appendConsoleLog:@"OK" message:(isEN ? @"ESP Overlay successfully launched in-game!" : @"Menu ESP đã kích hoạt thành công trong game!") tagColor:DSColorSuccess()];
     });
 
     // The launch notification is the only thing that clears this spinner. If
@@ -1571,10 +1422,6 @@ static BOOL IsPUBGProcessRunning(void) {
         self->_mainButton.contentEdgeInsets = UIEdgeInsetsZero;
     });
 
-    BOOL isEN = IsEnglish();
-    [self appendConsoleLog:@"INFO" message:(isEN ? @"User requested HUD stop" : @"Yêu cầu tắt HUD từ người dùng") tagColor:DSColorAccent()];
-    [self appendConsoleLog:@"KERN" message:(isEN ? @"Detaching DarkSword kernel hooks..." : @"Đang ngắt liên kết DarkSword Kernel...") tagColor:DSColorWarning()];
-
     [self setHUDEnabled:NO];
 
     [self.backgroundView setUserInteractionEnabled:NO];
@@ -1582,7 +1429,6 @@ static BOOL IsPUBGProcessRunning(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self reloadMainButtonState];
             [self.backgroundView setUserInteractionEnabled:YES];
-            [self appendConsoleLog:@"SYS" message:(isEN ? @"HUD stopped. Standby mode active." : @"Đã tắt HUD. Chế độ chờ sẵn sàng.") tagColor:DSColorInfo()];
         });
     });
 }
@@ -1600,14 +1446,6 @@ static BOOL IsPUBGProcessRunning(void) {
     if (isNowEnabled) {
         [self doDisableHUD];
         return;
-    }
-
-    // Direct manual launch: user enters game manually, switches back, taps OPEN HUD
-    BOOL isEN = IsEnglish();
-    if (IsPUBGProcessRunning()) {
-        [self appendConsoleLog:@"OK" message:(isEN ? @"Target process found: kgvn" : @"Đã kết nối tiến trình: kgvn") tagColor:DSColorSuccess()];
-    } else {
-        [self appendConsoleLog:@"INFO" message:(isEN ? @"Waiting for game process..." : @"Đang chờ tiến trình game...") tagColor:DSColorWarning()];
     }
 
     [self doEnableHUD];
@@ -1634,7 +1472,7 @@ static BOOL IsPUBGProcessRunning(void) {
         self->_mainButton.contentEdgeInsets = UIEdgeInsetsZero;
         [self reloadMainButtonState];
     });
-    [self appendConsoleLog:@"ERR" message:error tagColor:DSColorDanger()];
+    NSLog(@"DarkLQ error: %@", error);
 }
 
 - (void)dsProgressDidChange:(NSNotification *)note
