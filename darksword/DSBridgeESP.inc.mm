@@ -3592,9 +3592,6 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQMinimapViews[index] = nil;
             g_hostedLQStatusHeroViews[index] = nil;
             g_hostedLQHealthLabels[index] = nil;
-            g_hostedLQHealthBarBg[index] = nil;
-            g_hostedLQHealthBarFill[index] = nil;
-            g_hostedLQMaxHp[index] = 0;
             for (int k = 0; k < 3; k++) {
                 g_hostedLQSkillIcons[index][k] = nil;
                 g_hostedLQSkillDimOverlays[index][k] = nil;
