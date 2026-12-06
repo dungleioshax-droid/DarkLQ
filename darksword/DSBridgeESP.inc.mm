@@ -2622,8 +2622,8 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
     CGFloat gap = 3.5;
     CGFloat minimapRight = minimapLayout.baseCenter.x + minimapLayout.mapWidth * 0.5;
     CGFloat minimapTop = minimapLayout.baseCenter.y - minimapLayout.mapHeight * 0.5;
-    CGFloat startX = minimapRight + 8.0;
-    CGFloat rowTopY = minimapTop + iconSize + 8.0;
+    CGFloat startX = minimapRight + 2.0;
+    CGFloat rowTopY = minimapTop + iconSize + 12.0;
     CGPoint position = CGPointMake(
         startX + iconSize * 0.5 + slot * (iconSize + gap),
         rowTopY + iconSize * 0.5);
