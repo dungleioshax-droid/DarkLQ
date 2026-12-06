@@ -2618,12 +2618,12 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
         return;
     }
 
-    CGFloat iconSize = MIN(MAX(minimapLayout.mapHeight * 0.21, 24.0), 30.0);
-    CGFloat gap = 6.0;
+    CGFloat iconSize = MIN(MAX(minimapLayout.mapHeight * 0.145, 18.0), 22.0);
+    CGFloat gap = 3.5;
     CGFloat minimapRight = minimapLayout.baseCenter.x + minimapLayout.mapWidth * 0.5;
     CGFloat minimapTop = minimapLayout.baseCenter.y - minimapLayout.mapHeight * 0.5;
     CGFloat startX = minimapRight + 8.0;
-    CGFloat rowTopY = minimapTop + iconSize + 14.0;
+    CGFloat rowTopY = minimapTop + iconSize + 8.0;
     CGPoint position = CGPointMake(
         startX + iconSize * 0.5 + slot * (iconSize + gap),
         rowTopY + iconSize * 0.5);
@@ -2643,9 +2643,9 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
     }
 
     if (hpBg && hpFill) {
-        CGFloat barH = 3.5;
+        CGFloat barH = 2.8;
         hpBg.frame = CGRectMake(position.x - iconSize * 0.5,
-                                position.y + iconSize * 0.5 + 2.0,
+                                position.y + iconSize * 0.5 + 1.5,
                                 iconSize, barH);
         hpBg.hidden = NO;
         BOOL hpOK = hero.hpSampleValid && hero.hp > 0 && hero.hp < 100000;
@@ -3504,7 +3504,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             statusHero.contentMode = UIViewContentModeScaleAspectFill;
             statusHero.clipsToBounds = YES;
             statusHero.layer.masksToBounds = YES;
-            statusHero.layer.borderWidth = 1.6;
+            statusHero.layer.borderWidth = 1.2;
             statusHero.layer.borderColor =
                 [UIColor colorWithRed:0.86 green:0.15 blue:0.15 alpha:1.0].CGColor;
             statusHero.layer.contentsScale = scale;
