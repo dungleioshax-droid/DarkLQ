@@ -770,15 +770,14 @@ static NSString * const kDSHostedMenuPanelYKey = @"lq_menu_panel_y";
 static NSString * const kDSHostedMinimapOffsetXKey = @"lq_minimap_offset_x";
 static NSString * const kDSHostedMinimapOffsetYKey = @"lq_minimap_offset_y";
 static inline UIColor *ds_hosted_menu_accent(void) {
-    return [UIColor colorWithRed:26/255.0 green:188/255.0 blue:156/255.0
-                          alpha:1.0];
+    return [UIColor colorWithWhite:0.88 alpha:1.0];
 }
 
 static UILabel *ds_hosted_section_label(NSString *text) {
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
     label.text = text;
-    label.textColor = ds_hosted_menu_accent();
-    label.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightBold];
+    label.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    label.font = [UIFont systemFontOfSize:10.0 weight:UIFontWeightSemibold];
     return label;
 }
 
@@ -941,6 +940,13 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UIButton *_toggleButton;
     UIButton *_closeButton;
     UILabel *_titleLabel;
+    UIView *_sidebarView;
+    UIView *_sidebarSeparator;
+    UIButton *_espTabButton;
+    UIButton *_settingTabButton;
+    UIView *_espPageView;
+    UIView *_settingPageView;
+    NSInteger _selectedTab;
     UILabel *_enableLabel;
     UISwitch *_enableSwitch;
     UILabel *_autoSmiteLabel;
@@ -951,12 +957,13 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     UISwitch *_showEnemiesSwitch;
     UILabel *_showSummonerLabel;
     UISwitch *_showSummonerSwitch;
-    UILabel *_displaySectionLabel;
-    UILabel *_autoSectionLabel;
-    UILabel *_tuneSectionLabel;
     UIView *_headerSeparator;
-    UIView *_sectionSeparator1;
-    UIView *_sectionSeparator2;
+    UIView *_espRowSep1;
+    UIView *_espRowSep2;
+    UIView *_espRowSep3;
+    UIView *_settingRowSep1;
+    UIView *_settingRowSep2;
+    UIView *_settingRowSep3;
     UILabel *_zoomLabel;
     UISlider *_zoomSlider;
     UILabel *_zoomValueLabel;
@@ -992,21 +999,21 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [self.view addSubview:_contentView];
 
     _panelView = [[UIView alloc] initWithFrame:CGRectZero];
-    _panelView.backgroundColor = [UIColor colorWithRed:0.05 green:0.07
-                                                  blue:0.09 alpha:0.86];
-    _panelView.layer.cornerRadius = 14.0;
+    _panelView.backgroundColor = [UIColor colorWithRed:0.05 green:0.05
+                                                  blue:0.06 alpha:0.94];
+    _panelView.layer.cornerRadius = 10.0;
     _panelView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
-    _panelView.layer.borderWidth = 0.5;
+    _panelView.layer.borderWidth = 0.75;
     _panelView.layer.shadowColor = UIColor.blackColor.CGColor;
-    _panelView.layer.shadowOpacity = 0.45;
-    _panelView.layer.shadowRadius = 14.0;
-    _panelView.layer.shadowOffset = CGSizeMake(0.0, 6.0);
+    _panelView.layer.shadowOpacity = 0.35;
+    _panelView.layer.shadowRadius = 10.0;
+    _panelView.layer.shadowOffset = CGSizeMake(0.0, 4.0);
     [_contentView addSubview:_panelView];
 
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _titleLabel.text = @"LQ TOOLS";
-    _titleLabel.textColor = UIColor.whiteColor;
-    _titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightBold];
+    _titleLabel.text = @"DARKLQ";
+    _titleLabel.textColor = [UIColor colorWithWhite:0.95 alpha:1.0];
+    _titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
     _titleLabel.userInteractionEnabled = YES;
     UIPanGestureRecognizer *titlePan = [[UIPanGestureRecognizer alloc]
         initWithTarget:self action:@selector(dsMenuPanelPanned:)];
@@ -1014,11 +1021,11 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [_panelView addSubview:_titleLabel];
 
     _closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _closeButton.tintColor = UIColor.whiteColor;
+    _closeButton.tintColor = [UIColor colorWithWhite:0.75 alpha:1.0];
     UIImage *closeImage = [UIImage systemImageNamed:@"xmark"];
     if (closeImage) {
         closeImage = [closeImage imageByApplyingSymbolConfiguration:
-            [UIImageSymbolConfiguration configurationWithPointSize:13.0
+            [UIImageSymbolConfiguration configurationWithPointSize:12.0
                                                              weight:UIImageSymbolWeightSemibold]];
         [_closeButton setImage:closeImage forState:UIControlStateNormal];
     } else {
@@ -1031,203 +1038,259 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
 
     _headerSeparator = ds_hosted_separator();
     [_panelView addSubview:_headerSeparator];
-    _displaySectionLabel = ds_hosted_section_label(@"HIỂN THỊ");
-    [_panelView addSubview:_displaySectionLabel];
-    _sectionSeparator1 = ds_hosted_separator();
-    [_panelView addSubview:_sectionSeparator1];
-    _autoSectionLabel = ds_hosted_section_label(@"TỰ ĐỘNG");
-    [_panelView addSubview:_autoSectionLabel];
-    _sectionSeparator2 = ds_hosted_separator();
-    [_panelView addSubview:_sectionSeparator2];
-    _tuneSectionLabel = ds_hosted_section_label(@"CAMERA & MAP");
-    [_panelView addSubview:_tuneSectionLabel];
+
+    _sidebarView = [[UIView alloc] initWithFrame:CGRectZero];
+    _sidebarView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.02];
+    [_panelView addSubview:_sidebarView];
+
+    _sidebarSeparator = ds_hosted_separator();
+    [_panelView addSubview:_sidebarSeparator];
+
+    auto makeTabBtn = ^UIButton *(NSString *title, NSString *symbolName, NSInteger tag) {
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+        btn.tag = tag;
+        btn.layer.cornerRadius = 7.0;
+        btn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        btn.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 8);
+        btn.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0);
+        btn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        [btn setTitle:title forState:UIControlStateNormal];
+        UIImage *sym = [UIImage systemImageNamed:symbolName];
+        if (sym) {
+            sym = [sym imageByApplyingSymbolConfiguration:
+                [UIImageSymbolConfiguration configurationWithPointSize:12.0
+                                                                 weight:UIImageSymbolWeightMedium]];
+            [btn setImage:sym forState:UIControlStateNormal];
+        }
+        return btn;
+    };
+
+    _espTabButton = makeTabBtn(@"ESP", @"eye", 0);
+    [_espTabButton addTarget:self action:@selector(dsTabTapped:)
+            forControlEvents:UIControlEventTouchUpInside];
+    [_sidebarView addSubview:_espTabButton];
+
+    _settingTabButton = makeTabBtn(@"Setting", @"gearshape", 1);
+    [_settingTabButton addTarget:self action:@selector(dsTabTapped:)
+                forControlEvents:UIControlEventTouchUpInside];
+    [_sidebarView addSubview:_settingTabButton];
+
+    _espPageView = [[UIView alloc] initWithFrame:CGRectZero];
+    _espPageView.backgroundColor = UIColor.clearColor;
+    [_panelView addSubview:_espPageView];
+
+    _settingPageView = [[UIView alloc] initWithFrame:CGRectZero];
+    _settingPageView.backgroundColor = UIColor.clearColor;
+    [_panelView addSubview:_settingPageView];
+
+    _espRowSep1 = ds_hosted_separator();
+    [_espPageView addSubview:_espRowSep1];
+    _espRowSep2 = ds_hosted_separator();
+    [_espPageView addSubview:_espRowSep2];
+    _espRowSep3 = ds_hosted_separator();
+    [_espPageView addSubview:_espRowSep3];
+
+    _settingRowSep1 = ds_hosted_separator();
+    [_settingPageView addSubview:_settingRowSep1];
+    _settingRowSep2 = ds_hosted_separator();
+    [_settingPageView addSubview:_settingRowSep2];
+    _settingRowSep3 = ds_hosted_separator();
+    [_settingPageView addSubview:_settingRowSep3];
 
     _enableLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _enableLabel.text = @"Cam Xa";
-    _enableLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _enableLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_enableLabel];
+    _enableLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _enableLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_settingPageView addSubview:_enableLabel];
 
     _enableSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _enableSwitch.onTintColor = ds_hosted_menu_accent();
-    _enableSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    _enableSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
+    _enableSwitch.thumbTintColor = UIColor.whiteColor;
+    _enableSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
     [_enableSwitch addTarget:self action:@selector(dsEnableSwitchChanged:)
             forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_enableSwitch];
+    [_settingPageView addSubview:_enableSwitch];
 
     _autoSmiteLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _autoSmiteLabel.text = @"Auto TT";
-    _autoSmiteLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _autoSmiteLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_autoSmiteLabel];
+    _autoSmiteLabel.text = @"Auto Trừng Trị";
+    _autoSmiteLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _autoSmiteLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_espPageView addSubview:_autoSmiteLabel];
 
     _autoSmiteSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoSmiteSwitch.onTintColor = ds_hosted_menu_accent();
-    _autoSmiteSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    _autoSmiteSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
+    _autoSmiteSwitch.thumbTintColor = UIColor.whiteColor;
+    _autoSmiteSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
     [_autoSmiteSwitch addTarget:self action:@selector(dsAutoSmiteSwitchChanged:)
                  forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_autoSmiteSwitch];
+    [_espPageView addSubview:_autoSmiteSwitch];
 
     _autoSmiteObjectivesOnlyLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _autoSmiteObjectivesOnlyLabel.text = @"Chỉ Rồng/Tà";
+    _autoSmiteObjectivesOnlyLabel.text = @"Chỉ Rồng / Tà";
     _autoSmiteObjectivesOnlyLabel.textColor =
-        [UIColor colorWithWhite:1.0 alpha:0.86];
+        [UIColor colorWithWhite:0.90 alpha:1.0];
     _autoSmiteObjectivesOnlyLabel.font =
-        [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_autoSmiteObjectivesOnlyLabel];
+        [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_espPageView addSubview:_autoSmiteObjectivesOnlyLabel];
 
     _autoSmiteObjectivesOnlySwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoSmiteObjectivesOnlySwitch.onTintColor = ds_hosted_menu_accent();
-    _autoSmiteObjectivesOnlySwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    _autoSmiteObjectivesOnlySwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
+    _autoSmiteObjectivesOnlySwitch.thumbTintColor = UIColor.whiteColor;
+    _autoSmiteObjectivesOnlySwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
     [_autoSmiteObjectivesOnlySwitch
         addTarget:self
            action:@selector(dsAutoSmiteObjectivesOnlySwitchChanged:)
  forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_autoSmiteObjectivesOnlySwitch];
+    [_espPageView addSubview:_autoSmiteObjectivesOnlySwitch];
 
     _showEnemiesLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _showEnemiesLabel.text = @"Hiện Địch";
-    _showEnemiesLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _showEnemiesLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_showEnemiesLabel];
+    _showEnemiesLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _showEnemiesLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_espPageView addSubview:_showEnemiesLabel];
 
     _showEnemiesSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _showEnemiesSwitch.onTintColor = ds_hosted_menu_accent();
-    _showEnemiesSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    _showEnemiesSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
+    _showEnemiesSwitch.thumbTintColor = UIColor.whiteColor;
+    _showEnemiesSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
     [_showEnemiesSwitch addTarget:self
                            action:@selector(dsShowEnemiesSwitchChanged:)
                  forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_showEnemiesSwitch];
+    [_espPageView addSubview:_showEnemiesSwitch];
 
     _showSummonerLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _showSummonerLabel.text = @"Hiện Phụ trợ";
-    _showSummonerLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _showSummonerLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_showSummonerLabel];
+    _showSummonerLabel.text = @"Hiện Phụ Trợ";
+    _showSummonerLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _showSummonerLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_espPageView addSubview:_showSummonerLabel];
 
     _showSummonerSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _showSummonerSwitch.onTintColor = ds_hosted_menu_accent();
-    _showSummonerSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    _showSummonerSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
+    _showSummonerSwitch.thumbTintColor = UIColor.whiteColor;
+    _showSummonerSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
     [_showSummonerSwitch addTarget:self
                             action:@selector(dsShowSummonerSwitchChanged:)
                   forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_showSummonerSwitch];
+    [_espPageView addSubview:_showSummonerSwitch];
 
     _zoomLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _zoomLabel.text = @"Zoom";
-    _zoomLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _zoomLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_zoomLabel];
+    _zoomLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _zoomLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_settingPageView addSubview:_zoomLabel];
 
     _zoomSlider = [[UISlider alloc] initWithFrame:CGRectZero];
     _zoomSlider.minimumValue = kDSHostedCamZoomMin;
     _zoomSlider.maximumValue = kDSHostedCamZoomMax;
     _zoomSlider.continuous = YES;
     _zoomSlider.thumbTintColor = UIColor.whiteColor;
-    _zoomSlider.minimumTrackTintColor = ds_hosted_menu_accent();
-    _zoomSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
+    _zoomSlider.minimumTrackTintColor = [UIColor colorWithWhite:0.78 alpha:1.0];
+    _zoomSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
     [_zoomSlider addTarget:self action:@selector(dsZoomSliderChanged:)
           forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_zoomSlider];
+    [_settingPageView addSubview:_zoomSlider];
 
     _zoomValueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _zoomValueLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.72];
-    _zoomValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    _zoomValueLabel.textColor = [UIColor colorWithWhite:0.70 alpha:1.0];
+    _zoomValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
     _zoomValueLabel.textAlignment = NSTextAlignmentRight;
-    [_panelView addSubview:_zoomValueLabel];
+    [_settingPageView addSubview:_zoomValueLabel];
 
     _minimapXLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _minimapXLabel.text = @"Map X";
-    _minimapXLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _minimapXLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_minimapXLabel];
+    _minimapXLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _minimapXLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_settingPageView addSubview:_minimapXLabel];
 
     _minimapXMinusButton = ds_hosted_minimap_step_button(
         @"minus", kDSHostedMinimapXMinusTag, @"Decrease minimap X");
     [_minimapXMinusButton addTarget:self
                              action:@selector(dsMinimapStepTapped:)
                    forControlEvents:UIControlEventTouchUpInside];
-    [_panelView addSubview:_minimapXMinusButton];
+    [_settingPageView addSubview:_minimapXMinusButton];
 
     _minimapXSlider = [[UISlider alloc] initWithFrame:CGRectZero];
     _minimapXSlider.minimumValue = kDSHostedMinimapOffsetMin;
     _minimapXSlider.maximumValue = kDSHostedMinimapOffsetMax;
     _minimapXSlider.continuous = YES;
     _minimapXSlider.thumbTintColor = UIColor.whiteColor;
-    _minimapXSlider.minimumTrackTintColor = ds_hosted_menu_accent();
-    _minimapXSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
+    _minimapXSlider.minimumTrackTintColor = [UIColor colorWithWhite:0.78 alpha:1.0];
+    _minimapXSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
     [_minimapXSlider addTarget:self action:@selector(dsMinimapOffsetChanged:)
                forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_minimapXSlider];
+    [_settingPageView addSubview:_minimapXSlider];
 
     _minimapXPlusButton = ds_hosted_minimap_step_button(
         @"plus", kDSHostedMinimapXPlusTag, @"Increase minimap X");
     [_minimapXPlusButton addTarget:self
                             action:@selector(dsMinimapStepTapped:)
                   forControlEvents:UIControlEventTouchUpInside];
-    [_panelView addSubview:_minimapXPlusButton];
+    [_settingPageView addSubview:_minimapXPlusButton];
 
     _minimapXValueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _minimapXValueLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.72];
-    _minimapXValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    _minimapXValueLabel.textColor = [UIColor colorWithWhite:0.70 alpha:1.0];
+    _minimapXValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
     _minimapXValueLabel.textAlignment = NSTextAlignmentRight;
-    [_panelView addSubview:_minimapXValueLabel];
+    [_settingPageView addSubview:_minimapXValueLabel];
 
     _minimapYLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     _minimapYLabel.text = @"Map Y";
-    _minimapYLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.86];
-    _minimapYLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
-    [_panelView addSubview:_minimapYLabel];
+    _minimapYLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    _minimapYLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    [_settingPageView addSubview:_minimapYLabel];
 
     _minimapYMinusButton = ds_hosted_minimap_step_button(
         @"minus", kDSHostedMinimapYMinusTag, @"Decrease minimap Y");
     [_minimapYMinusButton addTarget:self
                              action:@selector(dsMinimapStepTapped:)
                    forControlEvents:UIControlEventTouchUpInside];
-    [_panelView addSubview:_minimapYMinusButton];
+    [_settingPageView addSubview:_minimapYMinusButton];
 
     _minimapYSlider = [[UISlider alloc] initWithFrame:CGRectZero];
     _minimapYSlider.minimumValue = kDSHostedMinimapOffsetMin;
     _minimapYSlider.maximumValue = kDSHostedMinimapOffsetMax;
     _minimapYSlider.continuous = YES;
     _minimapYSlider.thumbTintColor = UIColor.whiteColor;
-    _minimapYSlider.minimumTrackTintColor = ds_hosted_menu_accent();
-    _minimapYSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.22];
+    _minimapYSlider.minimumTrackTintColor = [UIColor colorWithWhite:0.78 alpha:1.0];
+    _minimapYSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
     [_minimapYSlider addTarget:self action:@selector(dsMinimapOffsetChanged:)
                forControlEvents:UIControlEventValueChanged];
-    [_panelView addSubview:_minimapYSlider];
+    [_settingPageView addSubview:_minimapYSlider];
 
     _minimapYPlusButton = ds_hosted_minimap_step_button(
         @"plus", kDSHostedMinimapYPlusTag, @"Increase minimap Y");
     [_minimapYPlusButton addTarget:self
                             action:@selector(dsMinimapStepTapped:)
                   forControlEvents:UIControlEventTouchUpInside];
-    [_panelView addSubview:_minimapYPlusButton];
+    [_settingPageView addSubview:_minimapYPlusButton];
 
     _minimapYValueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _minimapYValueLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.72];
-    _minimapYValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    _minimapYValueLabel.textColor = [UIColor colorWithWhite:0.70 alpha:1.0];
+    _minimapYValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
     _minimapYValueLabel.textAlignment = NSTextAlignmentRight;
-    [_panelView addSubview:_minimapYValueLabel];
+    [_settingPageView addSubview:_minimapYValueLabel];
 
     _resetButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_resetButton setTitle:@"Reset" forState:UIControlStateNormal];
-    [_resetButton setTitleColor:ds_hosted_menu_accent() forState:UIControlStateNormal];
-    _resetButton.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
+    [_resetButton setTitle:@"Reset mặc định" forState:UIControlStateNormal];
+    [_resetButton setTitleColor:[UIColor colorWithWhite:0.85 alpha:1.0] forState:UIControlStateNormal];
+    _resetButton.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
     _resetButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
-    _resetButton.layer.cornerRadius = 10.0;
-    _resetButton.layer.borderColor = ds_hosted_menu_accent().CGColor;
-    _resetButton.layer.borderWidth = 1.0;
+    _resetButton.layer.cornerRadius = 7.0;
+    _resetButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    _resetButton.layer.borderWidth = 0.75;
     [_resetButton addTarget:self action:@selector(dsResetTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [_panelView addSubview:_resetButton];
+    [_settingPageView addSubview:_resetButton];
+
+    _selectedTab = 0;
+    [self dsApplyTabSelection];
 
     _toggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _toggleButton.backgroundColor = [UIColor colorWithRed:0.05 green:0.07
-                                                    blue:0.09 alpha:0.88];
+    _toggleButton.backgroundColor = [UIColor colorWithRed:0.05 green:0.05
+                                                    blue:0.06 alpha:0.92];
     _toggleButton.tintColor = UIColor.whiteColor;
     _toggleButton.layer.cornerRadius = kDSHostedMenuButtonSize * 0.5;
-    _toggleButton.layer.borderColor = ds_hosted_menu_accent().CGColor;
-    _toggleButton.layer.borderWidth = 1.5;
+    _toggleButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
+    _toggleButton.layer.borderWidth = 1.0;
     _toggleButton.layer.shadowColor = UIColor.blackColor.CGColor;
     _toggleButton.layer.shadowOpacity = 0.5;
     _toggleButton.layer.shadowRadius = 8.0;
@@ -1320,21 +1383,41 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     [self dsLayoutMenu];
 }
 
+- (void)dsApplyTabSelection {
+    BOOL espActive = (_selectedTab == 0);
+    _espPageView.hidden = !espActive;
+    _settingPageView.hidden = espActive;
+    _espTabButton.backgroundColor = espActive
+        ? [UIColor colorWithWhite:1.0 alpha:0.12] : UIColor.clearColor;
+    _settingTabButton.backgroundColor = !espActive
+        ? [UIColor colorWithWhite:1.0 alpha:0.12] : UIColor.clearColor;
+    UIColor *activeTint = [UIColor colorWithWhite:0.96 alpha:1.0];
+    UIColor *idleTint = [UIColor colorWithWhite:0.52 alpha:1.0];
+    _espTabButton.tintColor = espActive ? activeTint : idleTint;
+    [_espTabButton setTitleColor:(espActive ? activeTint : idleTint)
+                        forState:UIControlStateNormal];
+    _settingTabButton.tintColor = !espActive ? activeTint : idleTint;
+    [_settingTabButton setTitleColor:(!espActive ? activeTint : idleTint)
+                            forState:UIControlStateNormal];
+}
+
+- (void)dsTabTapped:(UIButton *)sender {
+    _selectedTab = sender.tag;
+    [self dsApplyTabSelection];
+}
+
 - (void)dsLayoutMenu {
     CGRect bounds = _contentView.bounds;
     CGFloat boundsW = CGRectGetWidth(bounds);
-    CGFloat panelW = MIN((CGFloat)300.0, MAX((CGFloat)250.0, boundsW - 28.0));
     CGFloat boundsH = CGRectGetHeight(bounds);
-    CGFloat panelH = MIN((CGFloat)422.0, MAX((CGFloat)300.0, boundsH - 20.0));
-    CGFloat scale = panelH / 422.0;
-    CGFloat (^sy)(CGFloat) = ^(CGFloat value) { return value * scale; };
-    CGFloat defaultPanelY = MIN((CGFloat)82.0,
-        MAX((CGFloat)10.0, boundsH - panelH - 10.0));
+    CGFloat panelW = MIN((CGFloat)430.0, MAX((CGFloat)330.0, boundsW - 40.0));
+    CGFloat panelH = MIN((CGFloat)252.0, MAX((CGFloat)216.0, boundsH - 36.0));
+    CGFloat defaultPanelY = MAX((CGFloat)16.0, (boundsH - panelH) * 0.5);
     CGPoint buttonAnchor = _hasButtonAnchor
         ? CGPointMake(_buttonAnchorUnit.x * boundsW,
                       _buttonAnchorUnit.y * boundsH)
         : CGPointMake(14.0 + kDSHostedMenuButtonSize * 0.5,
-                      defaultPanelY + 46.0 + kDSHostedMenuButtonSize * 0.5);
+                      defaultPanelY + 24.0 + kDSHostedMenuButtonSize * 0.5);
     CGFloat buttonHalf = kDSHostedMenuButtonSize * 0.5;
     buttonAnchor.x = MIN(MAX(buttonAnchor.x, buttonHalf + 4.0),
                          boundsW - buttonHalf - 4.0);
@@ -1352,7 +1435,7 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
 
     CGPoint panelAnchor = _hasPanelAnchor
         ? CGPointMake(_panelAnchorUnit.x * boundsW, _panelAnchorUnit.y * boundsH)
-        : CGPointMake(14.0 + panelW * 0.5, defaultPanelY + panelH * 0.5);
+        : CGPointMake(boundsW * 0.5, defaultPanelY + panelH * 0.5);
     panelAnchor.x = MIN(MAX(panelAnchor.x, panelW * 0.5 + 10.0),
                         boundsW - panelW * 0.5 - 10.0);
     panelAnchor.y = MIN(MAX(panelAnchor.y, panelH * 0.5 + 10.0),
@@ -1362,48 +1445,71 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     CGFloat panelX = panelAnchor.x - panelW * 0.5;
     CGFloat panelY = panelAnchor.y - panelH * 0.5;
     _panelView.frame = CGRectMake(panelX, panelY, panelW, panelH);
-    CGRect panelBounds = _panelView.bounds;
-    CGFloat panelWidth = CGRectGetWidth(panelBounds);
-    _titleLabel.frame = CGRectMake(14.0, sy(9.0), panelWidth - 58.0, sy(24.0));
-    _closeButton.frame = CGRectMake(panelWidth - 42.0, sy(5.0), 34.0, 34.0);
-    _headerSeparator.frame = CGRectMake(14.0, sy(40.0), panelWidth - 28.0, 1.0);
 
-    _displaySectionLabel.frame = CGRectMake(15.0, sy(47.0), panelWidth - 30.0, sy(14.0));
-    _showEnemiesLabel.frame = CGRectMake(15.0, sy(70.0), 120.0, sy(20.0));
-    _showEnemiesSwitch.frame = CGRectMake(panelWidth - 62.0, sy(66.0), 51.0, 31.0);
-    _showSummonerLabel.frame = CGRectMake(15.0, sy(102.0), 130.0, sy(20.0));
-    _showSummonerSwitch.frame = CGRectMake(panelWidth - 62.0, sy(98.0), 51.0, 31.0);
-    _enableLabel.frame = CGRectMake(15.0, sy(134.0), 120.0, sy(20.0));
-    _enableSwitch.frame = CGRectMake(panelWidth - 62.0, sy(130.0), 51.0, 31.0);
-    _sectionSeparator1.frame = CGRectMake(14.0, sy(166.0), panelWidth - 28.0, 1.0);
+    // Header
+    CGFloat headerH = 36.0;
+    _titleLabel.frame = CGRectMake(14.0, 0.0, panelW - 52.0, headerH);
+    _closeButton.frame = CGRectMake(panelW - 38.0, 2.0, 32.0, 32.0);
+    _headerSeparator.frame = CGRectMake(0.0, headerH, panelW, 0.5);
 
-    _autoSectionLabel.frame = CGRectMake(15.0, sy(173.0), panelWidth - 30.0, sy(14.0));
-    _autoSmiteLabel.frame = CGRectMake(15.0, sy(196.0), 120.0, sy(20.0));
-    _autoSmiteSwitch.frame = CGRectMake(panelWidth - 62.0, sy(192.0), 51.0, 31.0);
-    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(15.0, sy(228.0), 140.0, sy(20.0));
-    _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(
-        panelWidth - 62.0, sy(224.0), 51.0, 31.0);
-    _sectionSeparator2.frame = CGRectMake(14.0, sy(260.0), panelWidth - 28.0, 1.0);
+    // Left sidebar (ESP / Setting)
+    CGFloat sidebarW = 98.0;
+    CGFloat bodyY = headerH + 0.5;
+    CGFloat bodyH = panelH - bodyY;
+    _sidebarView.frame = CGRectMake(0.0, bodyY, sidebarW, bodyH);
+    _sidebarSeparator.frame = CGRectMake(sidebarW, bodyY, 0.5, bodyH);
+    _espTabButton.frame = CGRectMake(8.0, 10.0, sidebarW - 16.0, 32.0);
+    _settingTabButton.frame = CGRectMake(8.0, 48.0, sidebarW - 16.0, 32.0);
 
-    _tuneSectionLabel.frame = CGRectMake(15.0, sy(267.0), panelWidth - 30.0, sy(14.0));
-    _zoomLabel.frame = CGRectMake(15.0, sy(288.0), 46.0, sy(18.0));
-    _zoomValueLabel.frame = CGRectMake(panelWidth - 58.0, sy(288.0), 44.0, sy(18.0));
-    _zoomSlider.frame = CGRectMake(64.0, sy(285.0), panelWidth - 128.0, sy(24.0));
+    // Right page container
+    CGFloat pageX = sidebarW + 0.5;
+    CGFloat pageW = panelW - pageX;
+    _espPageView.frame = CGRectMake(pageX, bodyY, pageW, bodyH);
+    _settingPageView.frame = CGRectMake(pageX, bodyY, pageW, bodyH);
 
-    _minimapXLabel.frame = CGRectMake(15.0, sy(318.0), 38.0, sy(18.0));
-    _minimapXMinusButton.frame = CGRectMake(54.0, sy(315.0), 26.0, sy(26.0));
-    _minimapXSlider.frame = CGRectMake(84.0, sy(316.0), panelWidth - 156.0, sy(24.0));
-    _minimapXPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(315.0), 26.0, sy(26.0));
-    _minimapXValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(318.0), 24.0, sy(18.0));
+    // ESP tab rows
+    CGFloat espRowH = 44.0;
+    CGFloat padX = 14.0;
+    _showEnemiesLabel.frame = CGRectMake(padX, 0.0, pageW - 80.0, espRowH);
+    _showEnemiesSwitch.frame = CGRectMake(pageW - 62.0, (espRowH - 31.0) * 0.5, 51.0, 31.0);
+    _espRowSep1.frame = CGRectMake(padX, espRowH, pageW - padX * 2.0, 0.5);
 
-    _minimapYLabel.frame = CGRectMake(15.0, sy(350.0), 38.0, sy(18.0));
-    _minimapYMinusButton.frame = CGRectMake(54.0, sy(347.0), 26.0, sy(26.0));
-    _minimapYSlider.frame = CGRectMake(84.0, sy(348.0), panelWidth - 156.0, sy(24.0));
-    _minimapYPlusButton.frame = CGRectMake(panelWidth - 68.0, sy(347.0), 26.0, sy(26.0));
-    _minimapYValueLabel.frame = CGRectMake(panelWidth - 38.0, sy(350.0), 24.0, sy(18.0));
+    _showSummonerLabel.frame = CGRectMake(padX, espRowH, pageW - 80.0, espRowH);
+    _showSummonerSwitch.frame = CGRectMake(pageW - 62.0, espRowH + (espRowH - 31.0) * 0.5, 51.0, 31.0);
+    _espRowSep2.frame = CGRectMake(padX, espRowH * 2.0, pageW - padX * 2.0, 0.5);
 
-    _resetButton.frame = CGRectMake(14.0, panelH - sy(44.0),
-                                    panelWidth - 28.0, sy(30.0));
+    _autoSmiteLabel.frame = CGRectMake(padX, espRowH * 2.0, pageW - 80.0, espRowH);
+    _autoSmiteSwitch.frame = CGRectMake(pageW - 62.0, espRowH * 2.0 + (espRowH - 31.0) * 0.5, 51.0, 31.0);
+    _espRowSep3.frame = CGRectMake(padX, espRowH * 3.0, pageW - padX * 2.0, 0.5);
+
+    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(padX, espRowH * 3.0, pageW - 80.0, espRowH);
+    _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(pageW - 62.0, espRowH * 3.0 + (espRowH - 31.0) * 0.5, 51.0, 31.0);
+
+    // Setting tab rows
+    CGFloat sRowH = 38.0;
+    _enableLabel.frame = CGRectMake(padX, 0.0, pageW - 80.0, sRowH);
+    _enableSwitch.frame = CGRectMake(pageW - 62.0, (sRowH - 31.0) * 0.5, 51.0, 31.0);
+    _settingRowSep1.frame = CGRectMake(padX, sRowH, pageW - padX * 2.0, 0.5);
+
+    _zoomLabel.frame = CGRectMake(padX, sRowH, 46.0, sRowH);
+    _zoomValueLabel.frame = CGRectMake(pageW - 58.0, sRowH, 44.0, sRowH);
+    _zoomSlider.frame = CGRectMake(62.0, sRowH + (sRowH - 24.0) * 0.5, pageW - 124.0, 24.0);
+    _settingRowSep2.frame = CGRectMake(padX, sRowH * 2.0, pageW - padX * 2.0, 0.5);
+
+    _minimapXLabel.frame = CGRectMake(padX, sRowH * 2.0, 42.0, sRowH);
+    _minimapXMinusButton.frame = CGRectMake(58.0, sRowH * 2.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
+    _minimapXSlider.frame = CGRectMake(86.0, sRowH * 2.0 + (sRowH - 24.0) * 0.5, pageW - 158.0, 24.0);
+    _minimapXPlusButton.frame = CGRectMake(pageW - 68.0, sRowH * 2.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
+    _minimapXValueLabel.frame = CGRectMake(pageW - 42.0, sRowH * 2.0, 28.0, sRowH);
+    _settingRowSep3.frame = CGRectMake(padX, sRowH * 3.0, pageW - padX * 2.0, 0.5);
+
+    _minimapYLabel.frame = CGRectMake(padX, sRowH * 3.0, 42.0, sRowH);
+    _minimapYMinusButton.frame = CGRectMake(58.0, sRowH * 3.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
+    _minimapYSlider.frame = CGRectMake(86.0, sRowH * 3.0 + (sRowH - 24.0) * 0.5, pageW - 158.0, 24.0);
+    _minimapYPlusButton.frame = CGRectMake(pageW - 68.0, sRowH * 3.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
+    _minimapYValueLabel.frame = CGRectMake(pageW - 42.0, sRowH * 3.0, 28.0, sRowH);
+
+    _resetButton.frame = CGRectMake(padX, bodyH - 36.0, pageW - padX * 2.0, 28.0);
 }
 
 - (void)dsToggleTapped:(UIButton *)sender {
