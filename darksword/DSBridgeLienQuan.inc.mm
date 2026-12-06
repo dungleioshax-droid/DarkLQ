@@ -938,13 +938,11 @@ static bool ds_lq_publish_enemy_read_source(
                                    &type, sizeof(type)) &&
                         ds_lq_read(cfg + 0xC8ULL, &baseCooldown,
                                    sizeof(baseCooldown))) {
-                        // Summoner spells have a fixed 30/60/90/120s base CD.
-                        // Reject anything else (slot 4 is often a normal
-                        // common skill on some heroes).
+                        // Summoner spells have base CDs ranging from ~15-25s (Smite)
+                        // up to 60/90/120s. Reject bogus/0s or tiny values on slot 4.
                         int32_t seconds = baseCooldown > 1000
                             ? baseCooldown / 1000 : baseCooldown;
-                        if (seconds == 30 || seconds == 60 ||
-                            seconds == 90 || seconds == 120)
+                        if (slotIndex == 1 || (seconds >= 15 && seconds <= 150))
                             next[i].summonerType[slotIndex] = type;
                     }
                 }

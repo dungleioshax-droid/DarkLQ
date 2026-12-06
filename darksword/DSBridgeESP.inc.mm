@@ -2814,9 +2814,11 @@ static void ds_hosted_apply_lq(void) {
             for (int k = 1; k < 2; k++) {
                 CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
                 if (!summonerLabel) continue;
+                uint8_t summonerType = DSLQSummonerResolvedType(
+                    hero.summonerSkillId[k], hero.summonerType[k]);
                 BOOL valid = showSummoner && hero.summonerValid[k] &&
                              hero.summonerSkillId[k] != 0 &&
-                             DSLQSummonerKnownType(hero.summonerType[k]);
+                             DSLQSummonerKnownType(summonerType);
                 CALayer *icon = g_hostedLQSummonerIcons[slot][k];
                 CALayer *dimOverlay = g_hostedLQSummonerDimOverlays[slot][k];
                 CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
@@ -2826,8 +2828,6 @@ static void ds_hosted_apply_lq(void) {
                 if (dimOverlay) dimOverlay.hidden = !cooling;
                 summonerLabel.hidden = !cooling;
                 if (!valid) continue;
-                uint8_t summonerType = DSLQSummonerResolvedType(
-                    hero.summonerSkillId[k], hero.summonerType[k]);
                 UIImage *spellIcon =
                     DSLQSummonerIconForTypeCached(summonerType);
                 icon.contents = spellIcon
