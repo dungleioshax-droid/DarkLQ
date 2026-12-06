@@ -1396,9 +1396,6 @@ static void ds_finish_disable(void) {
     g_lastWindowFrame = CGRectNull;
     g_lastHUDContentFrame = CGRectNull;
     g_lastLabelFrame = CGRectNull;
-    // Game còn sống thì giải phóng hẳn các page đã map (an toàn); game chết
-    // rồi thì leak như cũ để tránh panic trong teardown.
-    ds_debug_shmem_flush_ex(ds_debug_target_alive());
     g_lastWindowHidden = NO;
     g_lastContainerAlpha = -1.0;
     g_lastFontSize = -1.0;
@@ -1413,7 +1410,13 @@ static void ds_finish_disable(void) {
     // background-RUNNING (not suspended) process gets applicationWillTerminate:,
     // which is where the channel is torn down. Suspending here would lose that
     // callback and leave the hijacked thread behind -> respring on swipe-kill.
-    if (!g_springBoard) ds_stop_keepalive();
+    // Keep the keepalive running whenever SpringBoard or hosted CAContexts /
+    // shmem mappings exist, so iOS does not suspend and Jetsam-kill this
+    // process minutes or hours later (which would bulk-destroy crafted Mach
+    // ports and leave SpringBoard with dead hosted contexts).
+    if (!g_springBoard && !g_hostedRemoteController && !g_hostedMenuRemoteController) {
+        ds_stop_keepalive();
+    }
     ds_set_stage(ds_localized(@"HUD closed"));
     notify_post(NOTIFY_RELOAD_APP);
 }

@@ -102,7 +102,14 @@
     return UIInterfaceOrientationMaskPortrait;
 }
 
+- (void)applicationDidEnterBackground:(UIApplication *)application {
+    (void)application;
+    BypassJetsamByProcess(getpid(), NO);
+}
+
 - (void)applicationDidBecomeActive:(UIApplication *)application {
+    (void)application;
+    BypassJetsamByProcess(getpid(), NO);
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^(void) {
         __strong typeof(weakSelf) strongSelf = weakSelf;

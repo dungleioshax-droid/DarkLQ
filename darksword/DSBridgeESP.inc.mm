@@ -300,12 +300,12 @@ static void ds_debug_release_shmem(struct vmshmem shmem) {
 // the normal named-entry teardown path — safe. Use this to keep the pinned
 // page/port footprint from growing forever across matches and toggles.
 static void ds_debug_release_shmem_live(struct vmshmem shmem) {
-    if (shmem.localAddress) {
-        mach_vm_deallocate(mach_task_self_, shmem.localAddress, PAGE_SIZE);
-    }
-    if (shmem.port) {
-        mach_port_deallocate(mach_task_self_, (mach_port_t)shmem.port);
-    }
+    // Keep crafted vm_named_entry / mapped pages pinned instead of tearing them
+    // down mid-run: vmcreateshmemwithobj() modifies vm_object->ref_count via
+    // non-atomic kread/kwrite and swaps a named entry's vm_map_entry in kernel
+    // memory, so deallocating it while the app/kernel runs can trigger a
+    // delayed zalloc/vm_object panic minutes or hours later.
+    (void)shmem;
 }
 
 // Kernel proc address of the cached AOV target, set by the attach path.
@@ -3476,6 +3476,7 @@ static void ds_hosted_overlay_start(void) {
     ds_lq_overlay_reset();
     ds_lq_prewarm_all_hero_images();
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_hostedWindow) g_hostedWindow.hidden = NO;
         unsigned contextId = ds_hosted_overlay_setup_on_main();
         unsigned menuContextId = ds_hosted_menu_setup_on_main();
         if (contextId || menuContextId) {
@@ -3540,6 +3541,7 @@ static void ds_hosted_overlay_pause(void) {
         g_hostedDisplayLinkDriver = nil;
         ds_hosted_menu_set_expanded(NO);
         g_hostedMenuWindow.hidden = YES;
+        if (g_hostedWindow) g_hostedWindow.hidden = YES;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         ds_hosted_lq_reset_slots(YES);
