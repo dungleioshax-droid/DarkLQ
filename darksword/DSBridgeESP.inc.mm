@@ -1805,6 +1805,10 @@ static CGPoint g_hostedLQHeroLastMinimapPositions[5] = {};
 static BOOL g_hostedLQHeroHasMinimapPosition[5] = {};
 static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
+static CALayer *g_hostedLQStatusDimOverlays[5] = {};
+static CALayer *g_hostedLQStatusHpBg[5] = {};
+static CALayer *g_hostedLQStatusHpFill[5] = {};
+static int32_t g_hostedLQStatusMaxHp[5] = {};
 static CATextLayer *g_hostedLQHealthLabels[5] = {};
 static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CALayer *g_hostedLQSummonerIcons[5][2] = {};
@@ -2331,6 +2335,12 @@ static void ds_hosted_lq_hide_all(void) {
         g_hostedLQHeroHasMinimapPosition[i] = NO;
         UIImageView *statusView = g_hostedLQStatusHeroViews[i];
         if (statusView && !statusView.hidden) statusView.hidden = YES;
+        if (g_hostedLQStatusDimOverlays[i])
+            g_hostedLQStatusDimOverlays[i].hidden = YES;
+        if (g_hostedLQStatusHpBg[i])
+            g_hostedLQStatusHpBg[i].hidden = YES;
+        if (g_hostedLQStatusHpFill[i])
+            g_hostedLQStatusHpFill[i].hidden = YES;
         if (g_hostedLQHealthLabels[i])
             g_hostedLQHealthLabels[i].hidden = YES;
         for (int k = 0; k < 2; k++) {
@@ -2397,6 +2407,7 @@ static void ds_hosted_lq_reset_slots(BOOL clearContents) {
            sizeof(g_hostedLQMonsterHasMapPosition));
     for (int i = 0; i < kDSLQMaxEnemies; i++) {
         g_hostedLQLastHealth[i] = INT32_MIN;
+        g_hostedLQStatusMaxHp[i] = 0;
     }
     for (int i = 0; i < kDSLQMaxMonsters; i++)
         g_hostedLQMonsterLastHealth[i] = INT32_MIN;
@@ -2479,34 +2490,82 @@ static BOOL ds_hosted_lq_monster_minimap_large(uint32_t configId) {
 }
 
 static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
-                                         int slot, CGPoint minimapCenter,
-                                         CGFloat width, CGFloat height,
+                                         int slot,
+                                         const DSHostedLQMinimapLayout &minimapLayout,
                                          BOOL hidden) {
     UIImageView *statusHero = g_hostedLQStatusHeroViews[slot];
+    CALayer *statusDim = g_hostedLQStatusDimOverlays[slot];
+    CALayer *hpBg = g_hostedLQStatusHpBg[slot];
+    CALayer *hpFill = g_hostedLQStatusHpFill[slot];
     CAShapeLayer *diamond = g_hostedLQUltimateDiamonds[slot];
     CATextLayer *ultimate = g_hostedLQUltimateLabels[slot];
     CATextLayer *talent = g_hostedLQTalentLabels[slot];
-    CGFloat nativeScale = MAX(UIScreen.mainScreen.scale, 1.0);
-    CGFloat baseScale = nativeScale == 2.0 && height < 500.0
-        ? 12.0 : 42.0 / nativeScale;
-    CGFloat iconScale = 1.5 * baseScale;
-    NSInteger heroIndex = slot + 1;
-    CGPoint position = CGPointMake(
-        minimapCenter.x + width / 8.0 +
-            (heroIndex + 5) * iconScale + round(height / 60.0) * heroIndex,
-        iconScale * 0.5 + 10.0);
-    if (statusHero) {
-        statusHero.frame = CGRectMake(position.x - iconScale * 0.5,
-                                      position.y - iconScale * 0.5,
-                                      iconScale, iconScale);
-        statusHero.layer.cornerRadius = iconScale * 0.5;
-        statusHero.hidden = hidden;
+
+    if (!minimapLayout.valid || hidden) {
+        if (statusHero) statusHero.hidden = YES;
+        if (statusDim) statusDim.hidden = YES;
+        if (hpBg) hpBg.hidden = YES;
+        if (hpFill) hpFill.hidden = YES;
+        if (diamond) diamond.hidden = YES;
+        if (ultimate) ultimate.hidden = YES;
+        if (talent) talent.hidden = YES;
+        return;
     }
-    BOOL ultimateHidden = hidden || !hero.ultimateCooldownValid;
+
+    CGFloat iconSize = MIN(MAX(minimapLayout.mapHeight * 0.21, 24.0), 30.0);
+    CGFloat gap = 6.0;
+    CGFloat minimapRight = minimapLayout.baseCenter.x + minimapLayout.mapWidth * 0.5;
+    CGFloat minimapTop = minimapLayout.baseCenter.y - minimapLayout.mapHeight * 0.5;
+    CGFloat startX = minimapRight + 8.0;
+    CGFloat rowTopY = minimapTop + iconSize + 14.0;
+    CGPoint position = CGPointMake(
+        startX + iconSize * 0.5 + slot * (iconSize + gap),
+        rowTopY + iconSize * 0.5);
+
+    BOOL isDead = hero.hpSampleValid && hero.hp <= 0;
+    if (statusHero) {
+        statusHero.frame = CGRectMake(position.x - iconSize * 0.5,
+                                      position.y - iconSize * 0.5,
+                                      iconSize, iconSize);
+        statusHero.layer.cornerRadius = iconSize * 0.5;
+        statusHero.hidden = NO;
+        if (statusDim) {
+            statusDim.frame = statusHero.bounds;
+            statusDim.cornerRadius = iconSize * 0.5;
+            statusDim.hidden = !isDead;
+        }
+    }
+
+    if (hpBg && hpFill) {
+        CGFloat barH = 3.5;
+        hpBg.frame = CGRectMake(position.x - iconSize * 0.5,
+                                position.y + iconSize * 0.5 + 2.0,
+                                iconSize, barH);
+        hpBg.hidden = NO;
+        BOOL hpOK = hero.hpSampleValid && hero.hp > 0 && hero.hp < 100000;
+        int32_t liveMaxHp = (hero.maxHpSampleValid && hero.maxHp > 0 &&
+                             hero.maxHp < 100000) ? hero.maxHp : 0;
+        if (hpOK) {
+            if (liveMaxHp > 0) {
+                g_hostedLQStatusMaxHp[slot] = liveMaxHp;
+            } else if (hero.hp > g_hostedLQStatusMaxHp[slot] &&
+                       (g_hostedLQStatusMaxHp[slot] == 0 ||
+                        hero.hp <= g_hostedLQStatusMaxHp[slot] * 3)) {
+                g_hostedLQStatusMaxHp[slot] = hero.hp;
+            }
+            int32_t maxHp = MAX(g_hostedLQStatusMaxHp[slot], MAX(hero.hp, 1));
+            CGFloat ratio = MIN(1.0, MAX(0.0, (CGFloat)hero.hp / (CGFloat)maxHp));
+            hpFill.frame = CGRectMake(0.0, 0.0, iconSize * ratio, barH);
+            hpFill.hidden = NO;
+        } else {
+            hpFill.hidden = YES;
+        }
+    }
+
+    BOOL ultOnCd = hero.ultimateCooldownValid && hero.ultimateCooldown > 0;
     if (diamond) {
-        CGFloat diamondSize = (iconScale / 8.0) * 1.5;
-        CGPoint center = CGPointMake(
-            position.x, position.y - iconScale * 0.5 - 2.0);
+        CGFloat diamondSize = MAX(3.5, iconSize * 0.17);
+        CGPoint center = CGPointMake(position.x, position.y - iconSize * 0.5 - 0.5);
         diamond.frame = CGRectMake(center.x - diamondSize - 2.0,
                                    center.y - diamondSize - 2.0,
                                    (diamondSize + 2.0) * 2.0,
@@ -2521,33 +2580,29 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
         CGPathCloseSubpath(path);
         diamond.path = path;
         CGPathRelease(path);
-        diamond.lineWidth = 1.5;
-        diamond.strokeColor = [UIColor colorWithRed:175/255.0
-                                               green:238/255.0
-                                                blue:238/255.0 alpha:1.0].CGColor;
-        diamond.fillColor =
-            [UIColor colorWithRed:0 green:200/255.0 blue:0 alpha:1.0].CGColor;
-        diamond.hidden = ultimateHidden || hero.ultimateCooldown > 0;
+        diamond.lineWidth = 1.2;
+        if (ultOnCd) {
+            diamond.strokeColor = [UIColor colorWithRed:0.35 green:0.42 blue:0.55 alpha:0.90].CGColor;
+            diamond.fillColor = [UIColor colorWithRed:0.10 green:0.13 blue:0.20 alpha:0.95].CGColor;
+        } else {
+            diamond.strokeColor = [UIColor colorWithRed:175/255.0
+                                                   green:238/255.0
+                                                    blue:238/255.0 alpha:1.0].CGColor;
+            diamond.fillColor = [UIColor colorWithRed:0.12 green:0.90 blue:0.18 alpha:1.0].CGColor;
+        }
+        diamond.hidden = NO;
         if (ultimate) {
-            BOOL showNumber = !ultimateHidden &&
-                hero.ultimateCooldown > 0;
+            BOOL showNumber = ultOnCd && !isDead;
             ultimate.string = showNumber
                 ? [NSString stringWithFormat:@"%d", hero.ultimateCooldown]
                 : @"";
-            ultimate.frame = CGRectMake(center.x - 18.0, center.y - 7.0,
-                                        36.0, 14.0);
+            ultimate.frame = CGRectMake(center.x - 16.0, center.y - 6.0,
+                                        32.0, 12.0);
             ultimate.hidden = !showNumber;
         }
     }
     if (talent) {
-        BOOL showTalent = !hidden && hero.talentCooldownValid &&
-                          hero.talentCooldown > 0;
-        talent.string = showTalent
-            ? [NSString stringWithFormat:@"%d", hero.talentCooldown] : @"";
-        talent.frame = CGRectMake(position.x - 15.0,
-                                  position.y + iconScale + 4.75,
-                                  30.0, 14.0);
-        talent.hidden = !showTalent;
+        talent.hidden = YES;
     }
 }
 
@@ -2612,6 +2667,7 @@ static void ds_hosted_apply_lq(void) {
         g_hostedLQHeroLastSeen[slot] = g_hostedLQRenderSequence;
         if (identityChanged) {
             g_hostedLQHeroHasPosition[slot] = NO;
+            g_hostedLQStatusMaxHp[slot] = 0;
         }
 
         UIImageView *view = g_hostedLQHeroViews[slot];
@@ -2815,10 +2871,8 @@ static void ds_hosted_apply_lq(void) {
         }
         if (view.hidden != heroHidden) view.hidden = heroHidden;
         ds_hosted_lq_apply_cooldowns(
-            hero, slot,
-            CGPointMake(landscapeLeftInset,
-                        minimapLayout.valid ? minimapLayout.baseCenter.y : 1.0),
-            width, height, statusView == nil || statusView.image == nil);
+            hero, slot, minimapLayout,
+            statusView == nil || statusView.image == nil);
         if (identityChanged) g_hostedLQHeroHasMinimapPosition[slot] = NO;
         CGFloat minimapX = 0.0, minimapY = 0.0;
         BOOL freshMinimap = minimapLayout.valid && hero.minimapValid &&
@@ -2890,6 +2944,12 @@ static void ds_hosted_apply_lq(void) {
         if (!touched[i]) g_hostedLQHeroHasMinimapPosition[i] = NO;
         if (!touched[i] && g_hostedLQStatusHeroViews[i])
             g_hostedLQStatusHeroViews[i].hidden = YES;
+        if (!touched[i] && g_hostedLQStatusDimOverlays[i])
+            g_hostedLQStatusDimOverlays[i].hidden = YES;
+        if (!touched[i] && g_hostedLQStatusHpBg[i])
+            g_hostedLQStatusHpBg[i].hidden = YES;
+        if (!touched[i] && g_hostedLQStatusHpFill[i])
+            g_hostedLQStatusHpFill[i].hidden = YES;
         if (!touched[i] && g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
         if (!touched[i] && g_hostedLQUltimateLabels[i])
@@ -3338,9 +3398,9 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             statusHero.contentMode = UIViewContentModeScaleAspectFill;
             statusHero.clipsToBounds = YES;
             statusHero.layer.masksToBounds = YES;
-            statusHero.layer.borderWidth = 1.0;
+            statusHero.layer.borderWidth = 1.6;
             statusHero.layer.borderColor =
-                [UIColor colorWithRed:139/255.0 green:0 blue:0 alpha:1.0].CGColor;
+                [UIColor colorWithRed:0.86 green:0.15 blue:0.15 alpha:1.0].CGColor;
             statusHero.layer.contentsScale = scale;
             statusHero.hidden = YES;
             statusHero.userInteractionEnabled = NO;
@@ -3348,9 +3408,42 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             [g_hostedESPView addSubview:statusHero];
             g_hostedLQStatusHeroViews[i] = statusHero;
 
+            CALayer *statusDim = [CALayer layer];
+            statusDim.actions = noAnim;
+            statusDim.contentsScale = scale;
+            statusDim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+            statusDim.hidden = YES;
+            [statusHero.layer addSublayer:statusDim];
+            g_hostedLQStatusDimOverlays[i] = statusDim;
+
+            CALayer *statusHpBg = [CALayer layer];
+            statusHpBg.actions = noAnim;
+            statusHpBg.contentsScale = scale;
+            statusHpBg.cornerRadius = 1.5;
+            statusHpBg.masksToBounds = YES;
+            statusHpBg.backgroundColor =
+                [UIColor colorWithRed:0.06 green:0.08 blue:0.12 alpha:0.90].CGColor;
+            statusHpBg.borderWidth = 0.5;
+            statusHpBg.borderColor = [UIColor colorWithWhite:0.0 alpha:0.90].CGColor;
+            statusHpBg.zPosition = 5.0;
+            statusHpBg.hidden = YES;
+            [g_hostedLayer addSublayer:statusHpBg];
+            g_hostedLQStatusHpBg[i] = statusHpBg;
+
+            CALayer *statusHpFill = [CALayer layer];
+            statusHpFill.actions = noAnim;
+            statusHpFill.contentsScale = scale;
+            statusHpFill.cornerRadius = 1.5;
+            statusHpFill.backgroundColor =
+                [UIColor colorWithRed:0.15 green:0.54 blue:0.96 alpha:1.0].CGColor;
+            statusHpFill.hidden = YES;
+            [statusHpBg addSublayer:statusHpFill];
+            g_hostedLQStatusHpFill[i] = statusHpFill;
+
             CAShapeLayer *ultimateDiamond = [CAShapeLayer layer];
             ultimateDiamond.actions = noAnim;
             ultimateDiamond.contentsScale = scale;
+            ultimateDiamond.zPosition = 6.0;
             ultimateDiamond.hidden = YES;
             [g_hostedLayer addSublayer:ultimateDiamond];
             g_hostedLQUltimateDiamonds[i] = ultimateDiamond;
@@ -3359,11 +3452,11 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             ultimateLabel.actions = noAnim;
             ultimateLabel.contentsScale = scale;
             ultimateLabel.alignmentMode = kCAAlignmentCenter;
-            ultimateLabel.fontSize = 9.0;
+            ultimateLabel.fontSize = 8.5;
             ultimateLabel.font = (__bridge CFTypeRef)
-                [UIFont systemFontOfSize:9.0 weight:UIFontWeightBold];
-            ultimateLabel.foregroundColor =
-                [UIColor colorWithRed:0 green:200/255.0 blue:0 alpha:1.0].CGColor;
+                [UIFont systemFontOfSize:8.5 weight:UIFontWeightBold];
+            ultimateLabel.foregroundColor = UIColor.whiteColor.CGColor;
+            ultimateLabel.zPosition = 7.0;
             ultimateLabel.hidden = YES;
             [g_hostedLayer addSublayer:ultimateLabel];
             g_hostedLQUltimateLabels[i] = ultimateLabel;
@@ -3593,6 +3686,10 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQHeroViews[index] = nil;
             g_hostedLQMinimapViews[index] = nil;
             g_hostedLQStatusHeroViews[index] = nil;
+            g_hostedLQStatusDimOverlays[index] = nil;
+            g_hostedLQStatusHpBg[index] = nil;
+            g_hostedLQStatusHpFill[index] = nil;
+            g_hostedLQStatusMaxHp[index] = 0;
             g_hostedLQHealthLabels[index] = nil;
             for (int k = 0; k < 3; k++) {
                 g_hostedLQSkillIcons[index][k] = nil;
