@@ -3525,7 +3525,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             CALayer *statusHpBg = [CALayer layer];
             statusHpBg.actions = noAnim;
             statusHpBg.contentsScale = scale;
-            statusHpBg.cornerRadius = 1.5;
+            statusHpBg.cornerRadius = 0.0;
             statusHpBg.masksToBounds = YES;
             statusHpBg.backgroundColor =
                 [UIColor colorWithRed:0.06 green:0.08 blue:0.12 alpha:0.90].CGColor;
@@ -3539,7 +3539,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             CALayer *statusHpFill = [CALayer layer];
             statusHpFill.actions = noAnim;
             statusHpFill.contentsScale = scale;
-            statusHpFill.cornerRadius = 1.5;
+            statusHpFill.cornerRadius = 0.0;
             statusHpFill.backgroundColor =
                 [UIColor colorWithRed:0.15 green:0.54 blue:0.96 alpha:1.0].CGColor;
             statusHpFill.hidden = YES;
