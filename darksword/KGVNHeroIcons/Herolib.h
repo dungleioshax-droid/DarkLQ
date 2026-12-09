@@ -150,6 +150,7 @@ enum NameHeroID
     Dyadia = 577,
     FlowbornAP = 582,
     Flowborn = 584,
+    Evita = 589,
     Tamyn = 593,
 };
 typedef struct {
@@ -311,5 +312,6 @@ HeroData2 heroArray[] = {
     {142, FlowbornAP, "Flowborn", flowborn_png, sizeof(flowborn_png) },
     {143, Flowborn, "Flowborn", flowborn_png, sizeof(flowborn_png) },
     {144, Tamyn, "Tamyn", PNG_593, sizeof(PNG_593) },
+    {145, Evita, "Evita", PNG_589, sizeof(PNG_589) },
 };
 

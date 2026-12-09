@@ -882,6 +882,8 @@ typedef struct {
     bool hpSampleValid;
     int32_t maxHp;
     bool maxHpSampleValid;
+    int32_t reviveCooldown;
+    bool dead;
     int32_t ultimateCooldown;
     int32_t talentCooldown;
     int32_t skillCooldown[3];

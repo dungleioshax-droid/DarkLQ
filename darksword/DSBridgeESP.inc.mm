@@ -1912,6 +1912,7 @@ static BOOL g_hostedLQHeroHasMinimapPosition[5] = {};
 static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CALayer *g_hostedLQStatusDimOverlays[5] = {};
+static CATextLayer *g_hostedLQStatusReviveLabels[5] = {};
 static CALayer *g_hostedLQStatusHpBg[5] = {};
 static CALayer *g_hostedLQStatusHpFill[5] = {};
 static int32_t g_hostedLQStatusMaxHp[5] = {};
@@ -2443,6 +2444,8 @@ static void ds_hosted_lq_hide_all(void) {
         if (statusView && !statusView.hidden) statusView.hidden = YES;
         if (g_hostedLQStatusDimOverlays[i])
             g_hostedLQStatusDimOverlays[i].hidden = YES;
+        if (g_hostedLQStatusReviveLabels[i])
+            g_hostedLQStatusReviveLabels[i].hidden = YES;
         if (g_hostedLQStatusHpBg[i])
             g_hostedLQStatusHpBg[i].hidden = YES;
         if (g_hostedLQStatusHpFill[i])
@@ -2601,6 +2604,7 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
                                          BOOL hidden) {
     UIImageView *statusHero = g_hostedLQStatusHeroViews[slot];
     CALayer *statusDim = g_hostedLQStatusDimOverlays[slot];
+    CATextLayer *reviveLabel = g_hostedLQStatusReviveLabels[slot];
     CALayer *hpBg = g_hostedLQStatusHpBg[slot];
     CALayer *hpFill = g_hostedLQStatusHpFill[slot];
     CAShapeLayer *diamond = g_hostedLQUltimateDiamonds[slot];
@@ -2610,6 +2614,7 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
     if (!minimapLayout.valid || hidden) {
         if (statusHero) statusHero.hidden = YES;
         if (statusDim) statusDim.hidden = YES;
+        if (reviveLabel) reviveLabel.hidden = YES;
         if (hpBg) hpBg.hidden = YES;
         if (hpFill) hpFill.hidden = YES;
         if (diamond) diamond.hidden = YES;
@@ -2622,13 +2627,14 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
     CGFloat gap = iconSize * 0.31;
     CGFloat minimapRight = minimapLayout.baseCenter.x + minimapLayout.mapWidth * 0.5;
     CGFloat minimapTop = minimapLayout.baseCenter.y - minimapLayout.mapHeight * 0.5;
-    CGFloat startX = minimapRight + 2.0;
-    CGFloat rowTopY = minimapTop + iconSize + 12.0;
+    CGFloat startX = minimapRight + 4.5;
+    CGFloat rowTopY = minimapTop + iconSize + 10.0;
     CGPoint position = CGPointMake(
         startX + iconSize * 0.5 + slot * (iconSize + gap),
         rowTopY + iconSize * 0.5);
 
-    BOOL isDead = hero.hpSampleValid && hero.hp <= 0;
+    BOOL isDead = hero.dead || (hero.hpSampleValid && hero.hp <= 0) ||
+                  hero.reviveCooldown > 0;
     if (statusHero) {
         statusHero.frame = CGRectMake(position.x - iconSize * 0.5,
                                       position.y - iconSize * 0.5,
@@ -2640,6 +2646,19 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
             statusDim.cornerRadius = iconSize * 0.5;
             statusDim.hidden = !isDead;
         }
+    }
+    if (reviveLabel) {
+        BOOL showRevive = isDead && hero.reviveCooldown > 0;
+        if (showRevive) {
+            NSString *cd = [NSString stringWithFormat:@"%d", hero.reviveCooldown];
+            if (![reviveLabel.string isEqualToString:cd])
+                reviveLabel.string = cd;
+            reviveLabel.frame = CGRectMake(
+                position.x - iconSize * 0.5,
+                position.y - 7.5,
+                iconSize, 15.0);
+        }
+        reviveLabel.hidden = !showRevive;
     }
 
     if (hpBg && hpFill) {
@@ -3052,6 +3071,8 @@ static void ds_hosted_apply_lq(void) {
             g_hostedLQStatusHeroViews[i].hidden = YES;
         if (!touched[i] && g_hostedLQStatusDimOverlays[i])
             g_hostedLQStatusDimOverlays[i].hidden = YES;
+        if (!touched[i] && g_hostedLQStatusReviveLabels[i])
+            g_hostedLQStatusReviveLabels[i].hidden = YES;
         if (!touched[i] && g_hostedLQStatusHpBg[i])
             g_hostedLQStatusHpBg[i].hidden = YES;
         if (!touched[i] && g_hostedLQStatusHpFill[i])
@@ -3522,6 +3543,24 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             [statusHero.layer addSublayer:statusDim];
             g_hostedLQStatusDimOverlays[i] = statusDim;
 
+            CATextLayer *statusRevive = [CATextLayer layer];
+            statusRevive.actions = noAnim;
+            statusRevive.contentsScale = scale;
+            statusRevive.alignmentMode = kCAAlignmentCenter;
+            statusRevive.fontSize = 12.0;
+            statusRevive.font = (__bridge CFTypeRef)
+                [UIFont systemFontOfSize:12.0 weight:UIFontWeightHeavy];
+            statusRevive.foregroundColor =
+                [UIColor colorWithRed:1.0 green:0.16 blue:0.16 alpha:1.0].CGColor;
+            statusRevive.shadowColor = UIColor.blackColor.CGColor;
+            statusRevive.shadowOpacity = 0.9;
+            statusRevive.shadowRadius = 1.0;
+            statusRevive.shadowOffset = CGSizeZero;
+            statusRevive.zPosition = 7.0;
+            statusRevive.hidden = YES;
+            [g_hostedLayer addSublayer:statusRevive];
+            g_hostedLQStatusReviveLabels[i] = statusRevive;
+
             CALayer *statusHpBg = [CALayer layer];
             statusHpBg.actions = noAnim;
             statusHpBg.contentsScale = scale;
@@ -3793,6 +3832,7 @@ static void ds_hosted_overlay_stop(void) {
             g_hostedLQMinimapViews[index] = nil;
             g_hostedLQStatusHeroViews[index] = nil;
             g_hostedLQStatusDimOverlays[index] = nil;
+            g_hostedLQStatusReviveLabels[index] = nil;
             g_hostedLQStatusHpBg[index] = nil;
             g_hostedLQStatusHpFill[index] = nil;
             g_hostedLQStatusMaxHp[index] = 0;

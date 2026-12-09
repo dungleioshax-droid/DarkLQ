@@ -109,6 +109,7 @@ static const uint64_t kDSLienQuanBattleLogicFrameTickOffset = 0x288ULL;
 static const uint64_t kDSLienQuanManagedArrayLengthOffset = 0x10ULL;
 static const uint64_t kDSLienQuanManagedArrayDataOffset = 0x18ULL;
 static const uint64_t kDSLienQuanObjWrapperBehaviorOffset = 0x4CULL;
+static const uint64_t kDSLienQuanObjWrapperReviveTickOffset = 0x47CULL;
 // dump.cs: ActorLinker.mRealObjID @ 0x148, <bVisible>k__BackingField @ 0x1DD.
 static const uint64_t kDSLienQuanActorLinkerObjectIdOffset = 0x148ULL;
 static const uint64_t kDSLienQuanActorLinkerVisibleOffset = 0x1DDULL;
@@ -366,6 +367,7 @@ typedef struct {
     DSLQPinnedSpan health;
     DSLQPinnedSpan maxHealth;
     DSLQPinnedSpan behavior;
+    DSLQPinnedSpan reviveTick;
     DSLQPinnedSpan sight;
     DSLQPinnedSpan skillCooldown[3];
     // Summoner spells live in skill slots 4 and 5.
@@ -508,6 +510,7 @@ static void ds_lq_release_enemy_pins(const DSLQEnemyReadSource &enemy) {
     ds_lq_unpin_span(enemy.health);
     ds_lq_unpin_span(enemy.maxHealth);
     ds_lq_unpin_span(enemy.behavior);
+    ds_lq_unpin_span(enemy.reviveTick);
     ds_lq_unpin_span(enemy.sight);
     for (int k = 0; k < 3; k++)
         ds_lq_unpin_span(enemy.skillCooldown[k]);
@@ -835,6 +838,9 @@ static bool ds_lq_publish_enemy_read_source(
             (void)ds_lq_pin_span(
                 actorControl + kDSLienQuanObjWrapperBehaviorOffset,
                 sizeof(int32_t), &enemy.behavior);
+            (void)ds_lq_pin_span(
+                actorControl + kDSLienQuanObjWrapperReviveTickOffset,
+                sizeof(int32_t), &enemy.reviveTick);
         }
         uint64_t valueProperty = stateRanges[i * 3 + 1].success &&
             ds_lq_valid(valueProperties[i]) && !(valueProperties[i] & 0x7ULL)
@@ -4389,6 +4395,17 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                                        sizeof(behavior));
             dead[i] = behaviorValid &&
                       (behavior == 1 || behavior == 27);
+            out[i].dead = dead[i];
+            int32_t rawReviveTick = 0;
+            if (source.enemies[i].reviveTick.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].reviveTick,
+                                       &rawReviveTick,
+                                       sizeof(rawReviveTick)) &&
+                rawReviveTick > 0 && rawReviveTick < 300000) {
+                out[i].reviveCooldown = (rawReviveTick + 999) / 1000;
+            } else {
+                out[i].reviveCooldown = 0;
+            }
             if (source.enemies[i].sight.localFirst) {
                 uint8_t visible = 0;
                 sightSampleValid[i] = ds_lq_copy_pinned_span(
