@@ -32,7 +32,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
 // Scrolling & toggling
 @property (nonatomic, strong) UIScrollView *scroll;
 @property (nonatomic, strong) UIButton *handle;
-@property (nonatomic, strong) UILabel *handleGlyph;
+@property (nonatomic, strong) UIImageView *handleIcon;
 @property (nonatomic, strong) UITapGestureRecognizer *handleTap;
 @property (nonatomic, strong) UILongPressGestureRecognizer *handleLong;
 @property (nonatomic, strong) NSDateFormatter *ttime;
@@ -140,11 +140,11 @@ static const CGFloat kMadnessPanelH = 260.0f;
         }
     }
 
-    // Panel container: start collapsed (158 x 30)
+    // Panel container: start collapsed as compact circle (30 x 30)
     self.panel = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.panel.frame = CGRectMake(startX, startY, 158, 30);
+    self.panel.frame = CGRectMake(startX, startY, 30, 30);
     self.panel.backgroundColor = UIColor.clearColor;
-    self.panel.layer.cornerRadius = 14.0;
+    self.panel.layer.cornerRadius = 15.0;
     self.panel.layer.cornerCurve = kCACornerCurveContinuous;
     self.panel.clipsToBounds = YES;
     [self addSubview:self.panel];
@@ -154,9 +154,9 @@ static const CGFloat kMadnessPanelH = 260.0f;
     self.panGesture.cancelsTouchesInView = NO;
     [self.panel addGestureRecognizer:self.panGesture];
 
-    // Collapse / Expand handle button
+    // Collapse / Expand handle button (centered inside 30x30)
     self.handle = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.handle.frame = CGRectMake(5, 3, 24, 24);
+    self.handle.frame = CGRectMake(3, 3, 24, 24);
     self.handle.backgroundColor = MADBlack50();
     self.handle.layer.cornerRadius = 12.0;
     self.handle.layer.masksToBounds = YES;
@@ -164,23 +164,23 @@ static const CGFloat kMadnessPanelH = 260.0f;
     self.handle.layer.borderColor = UIColor.darkGrayColor.CGColor;
     [self.panel addSubview:self.handle];
 
-    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllview)];
+    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTapped:)];
+    [self.handleTap requireGestureRecognizerToFail:self.panGesture];
     [self.handle addGestureRecognizer:self.handleTap];
     self.handleLong = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
     self.handleLong.minimumPressDuration = 0.5;
     [self.handle addGestureRecognizer:self.handleLong];
-    [self.handle addTarget:self action:@selector(handleTapped:) forControlEvents:UIControlEventTouchUpInside];
 
-    self.handleGlyph = [[UILabel alloc] initWithFrame:CGRectMake(5, 2, 15, 18)];
-    self.handleGlyph.text = @"⋗";
-    self.handleGlyph.font = [UIFont boldSystemFontOfSize:25.0];
-    self.handleGlyph.textColor = UIColor.yellowColor;
-    self.handleGlyph.textAlignment = NSTextAlignmentCenter;
-    self.handleGlyph.userInteractionEnabled = NO;
-    self.handleGlyph.backgroundColor = UIColor.clearColor;
-    [self.handle addSubview:self.handleGlyph];
+    self.handleIcon = [[UIImageView alloc] initWithFrame:self.handle.bounds];
+    self.handleIcon.contentMode = UIViewContentModeCenter;
+    self.handleIcon.tintColor = UIColor.yellowColor;
+    self.handleIcon.userInteractionEnabled = NO;
+    self.handleIcon.image = [UIImage systemImageNamed:@"chevron.right"
+                                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12.0
+                                                                                                      weight:UIImageSymbolWeightBold]];
+    [self.handle addSubview:self.handleIcon];
 
-    // Top Dark Header Capsule Bar
+    // Top Dark Header Capsule Bar (hidden when collapsed)
     self.titleBox = [[UIView alloc] initWithFrame:CGRectMake(32, 3, 118, 24)];
     self.titleBox.backgroundColor = MADBlack50();
     self.titleBox.layer.cornerRadius = 12.0;
@@ -189,6 +189,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     self.titleBox.layer.borderWidth = 1.0;
     self.titleBox.clipsToBounds = YES;
     self.titleBox.userInteractionEnabled = YES;
+    self.titleBox.hidden = YES;
     [self.panel addSubview:self.titleBox];
 
     self.titlePan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePanelPan:)];
@@ -603,14 +604,13 @@ static const CGFloat kMadnessPanelH = 260.0f;
     self.panel.layer.cornerRadius = 18.0;
     self.panel.layer.cornerCurve = kCACornerCurveContinuous;
 
-    [self.handle removeGestureRecognizer:self.handleTap];
-    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllview1)];
-    [self.handle addGestureRecognizer:self.handleTap];
+    self.handle.frame = CGRectMake(5, 4, 24, 24);
+    self.handleIcon.frame = self.handle.bounds;
+    self.handleIcon.image = [UIImage systemImageNamed:@"xmark"
+                                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11.0
+                                                                                                      weight:UIImageSymbolWeightBold]];
 
-    self.handleGlyph.frame = CGRectMake(4, 2, 16, 20);
-    self.handleGlyph.text = @"\u27C7";
-    self.handleGlyph.font = [UIFont boldSystemFontOfSize:20.0];
-
+    self.titleBox.hidden = NO;
     self.titleBox.frame = CGRectMake(34, 4, targetW - 42, 24);
     const CGFloat maxRight = self.titleBox.bounds.size.width - 8.0f;
     const CGFloat chipGap = 6.0f;
@@ -666,28 +666,27 @@ static const CGFloat kMadnessPanelH = 260.0f;
     g_hostedMenuExpanded = NO;
 
     CGRect pf = self.panel.frame;
-    self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, 158, 30);
+    self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, 30, 30);
     self.panel.backgroundColor = UIColor.clearColor;
     self.panel.layer.borderWidth = 0.0;
+    self.panel.layer.cornerRadius = 15.0;
     self.scroll.hidden = YES;
     self.clockLabel.hidden = YES;
     self.batteryLabel.hidden = YES;
     self.sloganLabel.hidden = YES;
 
+    self.titleBox.hidden = YES;
     self.btnEng.hidden = YES;
     self.btnVie.hidden = YES;
     self.contactBtn.hidden = YES;
     self.handleMajed.hidden = YES;
     self.handleChan.hidden = YES;
 
-    [self.handle removeGestureRecognizer:self.handleTap];
-    self.handleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllview)];
-    [self.handle addGestureRecognizer:self.handleTap];
-
-    self.handleGlyph.frame = CGRectMake(5, 2, 15, 18);
-    self.handleGlyph.text = @"⋗";
-    self.handleGlyph.font = [UIFont boldSystemFontOfSize:25.0];
-    self.titleBox.frame = CGRectMake(32, 3, 118, 24);
+    self.handle.frame = CGRectMake(3, 3, 24, 24);
+    self.handleIcon.frame = self.handle.bounds;
+    self.handleIcon.image = [UIImage systemImageNamed:@"chevron.right"
+                                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12.0
+                                                                                                      weight:UIImageSymbolWeightBold]];
 }
 
 - (void)titleBoxTapped:(UITapGestureRecognizer *)gr {
@@ -711,10 +710,10 @@ static const CGFloat kMadnessPanelH = 260.0f;
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
     if (gestureRecognizer == self.panGesture || gestureRecognizer == self.titlePan) {
+        if (!self.asize) return YES;
         if ([touch.view isDescendantOfView:self.handle]) return NO;
         if ([touch.view isDescendantOfView:self.contactBtn]) return NO;
         if ([touch.view isDescendantOfView:self.btnEng] || [touch.view isDescendantOfView:self.btnVie]) return NO;
-        if (!self.asize) return YES;
         CGPoint loc = [touch locationInView:self.panel];
         return loc.y < 50.0f;
     }
