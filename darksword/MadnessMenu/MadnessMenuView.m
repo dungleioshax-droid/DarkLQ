@@ -570,7 +570,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_camera_zoom_set(false, 1.0f);
-    ds_hosted_set_minimap_offset(0.0f, 0.0f);
+    ds_hosted_minimap_set_offset(CGPointZero);
     ds_hosted_apply_lq();
 }
 
