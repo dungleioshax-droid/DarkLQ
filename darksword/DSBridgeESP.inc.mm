@@ -2619,7 +2619,7 @@ static void ds_hosted_lq_apply_cooldowns(const DSLQProjectedHero &hero,
     }
 
     CGFloat iconSize = MIN(MAX(minimapLayout.mapHeight * 0.145, 18.0), 22.0);
-    CGFloat gap = 5.5;
+    CGFloat gap = iconSize * 0.31;
     CGFloat minimapRight = minimapLayout.baseCenter.x + minimapLayout.mapWidth * 0.5;
     CGFloat minimapTop = minimapLayout.baseCenter.y - minimapLayout.mapHeight * 0.5;
     CGFloat startX = minimapRight + 2.0;
