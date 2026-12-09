@@ -884,31 +884,15 @@ static UIButton *ds_hosted_minimap_step_button(NSString *symbolName,
     return button;
 }
 
-@class DSESPMenuViewController;
-
-// Interactive sibling of DSESPHostedWindow: touchable, still system/secure so
-// SpringBoard can host it above the game.
 @interface DSESPMenuWindow : UIWindow
 @end
 
-@implementation DSESPMenuWindow
-+ (BOOL)_isSystemWindow { return YES; }
-- (BOOL)_isWindowServerHostingManaged { return NO; }
-- (BOOL)_ignoresHitTest { return NO; }
-- (BOOL)_isSecure { return YES; }
-- (BOOL)_shouldCreateContextAsSecure { return YES; }
-- (BOOL)keepContextInBackground { return YES; }
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *hit = [super hitTest:point withEvent:event];
-    if (!hit || hit == self || hit == self.rootViewController.view) return nil;
-    SEL acceptSel = NSSelectorFromString(@"dsShouldAcceptHitView:");
-    if ([self.rootViewController respondsToSelector:acceptSel]) {
-        BOOL accepted = ((BOOL (*)(id, SEL, UIView *))objc_msgSend)(self.rootViewController,
-                                                                    acceptSel, hit);
-        if (!accepted) return nil;
-    }
-    return hit;
-}
+@interface DSESPMenuViewController : UIViewController
+- (void)dsSetExpanded:(BOOL)expanded;
+- (void)dsApplyOrientation;
+- (void)dsApplyOrientation:(UIInterfaceOrientation)orientation duration:(NSTimeInterval)duration;
+- (BOOL)dsShouldAcceptHitView:(UIView *)hitView;
+- (UIButton *)toggleButton;
 @end
 
 static UIWindow *g_hostedMenuWindow = nil;
@@ -921,74 +905,58 @@ static CFAbsoluteTime g_hostedMenuLastSetupTryAt = 0;
 static CFAbsoluteTime g_hostedMenuLastRegisterTryAt = 0;
 
 static CGRect ds_hosted_menu_frame(void) {
-    // Full screen; hit testing inside the view controller decides what is
-    // touchable, everything else falls through to the game.
     return UIScreen.mainScreen.bounds;
 }
 
 static void ds_hosted_menu_set_expanded(BOOL expanded);
 
-@interface DSESPMenuViewController : UIViewController
-- (void)dsSetExpanded:(BOOL)expanded;
-- (void)dsApplyOrientation;
-- (BOOL)dsShouldAcceptHitView:(UIView *)hitView;
+@implementation DSESPMenuWindow
++ (BOOL)_isSystemWindow { return YES; }
+- (BOOL)_isWindowServerHostingManaged { return NO; }
+- (BOOL)_ignoresHitTest { return NO; }
+- (BOOL)_isSecure { return YES; }
+- (BOOL)_shouldCreateContextAsSecure { return YES; }
+- (BOOL)keepContextInBackground { return YES; }
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!g_hostedMenuExpanded && g_hostedMenuViewController) {
+        UIButton *btn = [g_hostedMenuViewController toggleButton];
+        if (btn && !btn.hidden) {
+            CGPoint ptInBtn = [self convertPoint:point toView:btn];
+            CGRect expandHitRect = CGRectInset(btn.bounds, -12.0, -12.0);
+            if (CGRectContainsPoint(expandHitRect, ptInBtn)) {
+                return btn;
+            }
+        }
+    }
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (!hit || hit == self || hit == self.rootViewController.view) return nil;
+    SEL acceptSel = NSSelectorFromString(@"dsShouldAcceptHitView:");
+    if ([self.rootViewController respondsToSelector:acceptSel]) {
+        BOOL accepted = ((BOOL (*)(id, SEL, UIView *))objc_msgSend)(self.rootViewController,
+                                                                    acceptSel, hit);
+        if (!accepted) return nil;
+    }
+    return hit;
+}
 @end
+
+#include "MadnessMenu/MadnessMascotData.m"
+#include "MadnessMenu/MenuWidgets.m"
+#include "MadnessMenu/MADSW.m"
+#include "MadnessMenu/MadnessMenuView.m"
 
 @implementation DSESPMenuViewController {
     UIView *_contentView;
-    UIView *_panelView;
-    UIButton *_toggleButton;
-    UIButton *_closeButton;
-    UILabel *_titleLabel;
-    UIView *_sidebarView;
-    UIView *_sidebarSeparator;
-    UIButton *_espTabButton;
-    UIButton *_settingTabButton;
-    UIView *_espPageView;
-    UIView *_settingPageView;
-    NSInteger _selectedTab;
-    UILabel *_enableLabel;
-    UISwitch *_enableSwitch;
-    UILabel *_autoSmiteLabel;
-    UISwitch *_autoSmiteSwitch;
-    UILabel *_autoSmiteObjectivesOnlyLabel;
-    UISwitch *_autoSmiteObjectivesOnlySwitch;
-    UILabel *_showEnemiesLabel;
-    UISwitch *_showEnemiesSwitch;
-    UILabel *_showSummonerLabel;
-    UISwitch *_showSummonerSwitch;
-    UIView *_headerSeparator;
-    UIView *_espRowSep1;
-    UIView *_espRowSep2;
-    UIView *_espRowSep3;
-    UIView *_settingRowSep1;
-    UIView *_settingRowSep2;
-    UIView *_settingRowSep3;
-    UILabel *_zoomLabel;
-    UISlider *_zoomSlider;
-    UILabel *_zoomValueLabel;
-    UILabel *_minimapXLabel;
-    UIButton *_minimapXMinusButton;
-    UISlider *_minimapXSlider;
-    UIButton *_minimapXPlusButton;
-    UILabel *_minimapXValueLabel;
-    UILabel *_minimapYLabel;
-    UIButton *_minimapYMinusButton;
-    UISlider *_minimapYSlider;
-    UIButton *_minimapYPlusButton;
-    UILabel *_minimapYValueLabel;
-    UIButton *_resetButton;
-    CGPoint _buttonAnchorUnit;
-    CGPoint _panelAnchorUnit;
-    CGPoint _dragStartAnchor;
-    BOOL _hasButtonAnchor;
-    BOOL _hasPanelAnchor;
-    BOOL _hasAppliedOrientation;
+    MadnessMenuView *_madnessMenu;
     int _appliedOrientation;
+    BOOL _hasAppliedOrientation;
     CGRect _appliedWindowBounds;
 }
 
 - (void)loadView {
+    if (@available(iOS 13.0, *)) {
+        self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    }
     self.view = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.view.opaque = NO;
     self.view.backgroundColor = UIColor.clearColor;
@@ -998,371 +966,10 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
     _contentView.backgroundColor = UIColor.clearColor;
     [self.view addSubview:_contentView];
 
-    _panelView = [[UIView alloc] initWithFrame:CGRectZero];
-    _panelView.backgroundColor = [UIColor colorWithRed:0.05 green:0.05
-                                                  blue:0.06 alpha:0.94];
-    _panelView.layer.cornerRadius = 10.0;
-    _panelView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
-    _panelView.layer.borderWidth = 0.75;
-    _panelView.layer.shadowColor = UIColor.blackColor.CGColor;
-    _panelView.layer.shadowOpacity = 0.35;
-    _panelView.layer.shadowRadius = 10.0;
-    _panelView.layer.shadowOffset = CGSizeMake(0.0, 4.0);
-    [_contentView addSubview:_panelView];
+    _madnessMenu = [[MadnessMenuView alloc] initWithFrame:_contentView.bounds];
+    _madnessMenu.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_contentView addSubview:_madnessMenu];
 
-    _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _titleLabel.text = @"DARKLQ";
-    _titleLabel.textColor = [UIColor colorWithWhite:0.95 alpha:1.0];
-    _titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
-    _titleLabel.userInteractionEnabled = YES;
-    UIPanGestureRecognizer *titlePan = [[UIPanGestureRecognizer alloc]
-        initWithTarget:self action:@selector(dsMenuPanelPanned:)];
-    [_titleLabel addGestureRecognizer:titlePan];
-    [_panelView addSubview:_titleLabel];
-
-    _closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _closeButton.tintColor = [UIColor colorWithWhite:0.75 alpha:1.0];
-    UIImage *closeImage = [UIImage systemImageNamed:@"xmark"];
-    if (closeImage) {
-        closeImage = [closeImage imageByApplyingSymbolConfiguration:
-            [UIImageSymbolConfiguration configurationWithPointSize:12.0
-                                                             weight:UIImageSymbolWeightSemibold]];
-        [_closeButton setImage:closeImage forState:UIControlStateNormal];
-    } else {
-        [_closeButton setTitle:@"X" forState:UIControlStateNormal];
-        [_closeButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    }
-    [_closeButton addTarget:self action:@selector(dsCloseTapped:)
-           forControlEvents:UIControlEventTouchUpInside];
-    [_panelView addSubview:_closeButton];
-
-    _headerSeparator = ds_hosted_separator();
-    [_panelView addSubview:_headerSeparator];
-
-    _sidebarView = [[UIView alloc] initWithFrame:CGRectZero];
-    _sidebarView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.02];
-    [_panelView addSubview:_sidebarView];
-
-    _sidebarSeparator = ds_hosted_separator();
-    [_panelView addSubview:_sidebarSeparator];
-
-    auto makeTabBtn = ^UIButton *(NSString *title, NSString *symbolName, NSInteger tag) {
-        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-        btn.tag = tag;
-        btn.layer.cornerRadius = 7.0;
-        btn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        btn.contentEdgeInsets = UIEdgeInsetsMake(0, 10, 0, 8);
-        btn.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0);
-        btn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
-        [btn setTitle:title forState:UIControlStateNormal];
-        UIImage *sym = [UIImage systemImageNamed:symbolName];
-        if (sym) {
-            sym = [sym imageByApplyingSymbolConfiguration:
-                [UIImageSymbolConfiguration configurationWithPointSize:12.0
-                                                                 weight:UIImageSymbolWeightMedium]];
-            [btn setImage:sym forState:UIControlStateNormal];
-        }
-        return btn;
-    };
-
-    _espTabButton = makeTabBtn(@"ESP", @"eye", 0);
-    [_espTabButton addTarget:self action:@selector(dsTabTapped:)
-            forControlEvents:UIControlEventTouchUpInside];
-    [_sidebarView addSubview:_espTabButton];
-
-    _settingTabButton = makeTabBtn(@"Setting", @"gearshape", 1);
-    [_settingTabButton addTarget:self action:@selector(dsTabTapped:)
-                forControlEvents:UIControlEventTouchUpInside];
-    [_sidebarView addSubview:_settingTabButton];
-
-    _espPageView = [[UIView alloc] initWithFrame:CGRectZero];
-    _espPageView.backgroundColor = UIColor.clearColor;
-    [_panelView addSubview:_espPageView];
-
-    _settingPageView = [[UIView alloc] initWithFrame:CGRectZero];
-    _settingPageView.backgroundColor = UIColor.clearColor;
-    [_panelView addSubview:_settingPageView];
-
-    _espRowSep1 = ds_hosted_separator();
-    [_espPageView addSubview:_espRowSep1];
-    _espRowSep2 = ds_hosted_separator();
-    [_espPageView addSubview:_espRowSep2];
-    _espRowSep3 = ds_hosted_separator();
-    [_espPageView addSubview:_espRowSep3];
-
-    _settingRowSep1 = ds_hosted_separator();
-    [_settingPageView addSubview:_settingRowSep1];
-    _settingRowSep2 = ds_hosted_separator();
-    [_settingPageView addSubview:_settingRowSep2];
-    _settingRowSep3 = ds_hosted_separator();
-    [_settingPageView addSubview:_settingRowSep3];
-
-    _enableLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _enableLabel.text = @"Cam Xa";
-    _enableLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _enableLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_settingPageView addSubview:_enableLabel];
-
-    _enableSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _enableSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
-    _enableSwitch.thumbTintColor = UIColor.whiteColor;
-    _enableSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
-    [_enableSwitch addTarget:self action:@selector(dsEnableSwitchChanged:)
-            forControlEvents:UIControlEventValueChanged];
-    [_settingPageView addSubview:_enableSwitch];
-
-    _autoSmiteLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _autoSmiteLabel.text = @"Auto Trừng Trị";
-    _autoSmiteLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _autoSmiteLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_espPageView addSubview:_autoSmiteLabel];
-
-    _autoSmiteSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoSmiteSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
-    _autoSmiteSwitch.thumbTintColor = UIColor.whiteColor;
-    _autoSmiteSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
-    [_autoSmiteSwitch addTarget:self action:@selector(dsAutoSmiteSwitchChanged:)
-                 forControlEvents:UIControlEventValueChanged];
-    [_espPageView addSubview:_autoSmiteSwitch];
-
-    _autoSmiteObjectivesOnlyLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _autoSmiteObjectivesOnlyLabel.text = @"Chỉ Rồng / Tà";
-    _autoSmiteObjectivesOnlyLabel.textColor =
-        [UIColor colorWithWhite:0.90 alpha:1.0];
-    _autoSmiteObjectivesOnlyLabel.font =
-        [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_espPageView addSubview:_autoSmiteObjectivesOnlyLabel];
-
-    _autoSmiteObjectivesOnlySwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _autoSmiteObjectivesOnlySwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
-    _autoSmiteObjectivesOnlySwitch.thumbTintColor = UIColor.whiteColor;
-    _autoSmiteObjectivesOnlySwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
-    [_autoSmiteObjectivesOnlySwitch
-        addTarget:self
-           action:@selector(dsAutoSmiteObjectivesOnlySwitchChanged:)
- forControlEvents:UIControlEventValueChanged];
-    [_espPageView addSubview:_autoSmiteObjectivesOnlySwitch];
-
-    _showEnemiesLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _showEnemiesLabel.text = @"Hiện Địch";
-    _showEnemiesLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _showEnemiesLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_espPageView addSubview:_showEnemiesLabel];
-
-    _showEnemiesSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _showEnemiesSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
-    _showEnemiesSwitch.thumbTintColor = UIColor.whiteColor;
-    _showEnemiesSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
-    [_showEnemiesSwitch addTarget:self
-                           action:@selector(dsShowEnemiesSwitchChanged:)
-                 forControlEvents:UIControlEventValueChanged];
-    [_espPageView addSubview:_showEnemiesSwitch];
-
-    _showSummonerLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _showSummonerLabel.text = @"Hiện Phụ Trợ";
-    _showSummonerLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _showSummonerLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_espPageView addSubview:_showSummonerLabel];
-
-    _showSummonerSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
-    _showSummonerSwitch.onTintColor = [UIColor colorWithWhite:0.42 alpha:1.0];
-    _showSummonerSwitch.thumbTintColor = UIColor.whiteColor;
-    _showSummonerSwitch.transform = CGAffineTransformMakeScale(0.78, 0.78);
-    [_showSummonerSwitch addTarget:self
-                            action:@selector(dsShowSummonerSwitchChanged:)
-                  forControlEvents:UIControlEventValueChanged];
-    [_espPageView addSubview:_showSummonerSwitch];
-
-    _zoomLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _zoomLabel.text = @"Zoom";
-    _zoomLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _zoomLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_settingPageView addSubview:_zoomLabel];
-
-    _zoomSlider = [[UISlider alloc] initWithFrame:CGRectZero];
-    _zoomSlider.minimumValue = kDSHostedCamZoomMin;
-    _zoomSlider.maximumValue = kDSHostedCamZoomMax;
-    _zoomSlider.continuous = YES;
-    _zoomSlider.thumbTintColor = UIColor.whiteColor;
-    _zoomSlider.minimumTrackTintColor = [UIColor colorWithWhite:0.78 alpha:1.0];
-    _zoomSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
-    [_zoomSlider addTarget:self action:@selector(dsZoomSliderChanged:)
-          forControlEvents:UIControlEventValueChanged];
-    [_settingPageView addSubview:_zoomSlider];
-
-    _zoomValueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _zoomValueLabel.textColor = [UIColor colorWithWhite:0.70 alpha:1.0];
-    _zoomValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
-    _zoomValueLabel.textAlignment = NSTextAlignmentRight;
-    [_settingPageView addSubview:_zoomValueLabel];
-
-    _minimapXLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _minimapXLabel.text = @"Map X";
-    _minimapXLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _minimapXLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_settingPageView addSubview:_minimapXLabel];
-
-    _minimapXMinusButton = ds_hosted_minimap_step_button(
-        @"minus", kDSHostedMinimapXMinusTag, @"Decrease minimap X");
-    [_minimapXMinusButton addTarget:self
-                             action:@selector(dsMinimapStepTapped:)
-                   forControlEvents:UIControlEventTouchUpInside];
-    [_settingPageView addSubview:_minimapXMinusButton];
-
-    _minimapXSlider = [[UISlider alloc] initWithFrame:CGRectZero];
-    _minimapXSlider.minimumValue = kDSHostedMinimapOffsetMin;
-    _minimapXSlider.maximumValue = kDSHostedMinimapOffsetMax;
-    _minimapXSlider.continuous = YES;
-    _minimapXSlider.thumbTintColor = UIColor.whiteColor;
-    _minimapXSlider.minimumTrackTintColor = [UIColor colorWithWhite:0.78 alpha:1.0];
-    _minimapXSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
-    [_minimapXSlider addTarget:self action:@selector(dsMinimapOffsetChanged:)
-               forControlEvents:UIControlEventValueChanged];
-    [_settingPageView addSubview:_minimapXSlider];
-
-    _minimapXPlusButton = ds_hosted_minimap_step_button(
-        @"plus", kDSHostedMinimapXPlusTag, @"Increase minimap X");
-    [_minimapXPlusButton addTarget:self
-                            action:@selector(dsMinimapStepTapped:)
-                  forControlEvents:UIControlEventTouchUpInside];
-    [_settingPageView addSubview:_minimapXPlusButton];
-
-    _minimapXValueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _minimapXValueLabel.textColor = [UIColor colorWithWhite:0.70 alpha:1.0];
-    _minimapXValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
-    _minimapXValueLabel.textAlignment = NSTextAlignmentRight;
-    [_settingPageView addSubview:_minimapXValueLabel];
-
-    _minimapYLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _minimapYLabel.text = @"Map Y";
-    _minimapYLabel.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
-    _minimapYLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    [_settingPageView addSubview:_minimapYLabel];
-
-    _minimapYMinusButton = ds_hosted_minimap_step_button(
-        @"minus", kDSHostedMinimapYMinusTag, @"Decrease minimap Y");
-    [_minimapYMinusButton addTarget:self
-                             action:@selector(dsMinimapStepTapped:)
-                   forControlEvents:UIControlEventTouchUpInside];
-    [_settingPageView addSubview:_minimapYMinusButton];
-
-    _minimapYSlider = [[UISlider alloc] initWithFrame:CGRectZero];
-    _minimapYSlider.minimumValue = kDSHostedMinimapOffsetMin;
-    _minimapYSlider.maximumValue = kDSHostedMinimapOffsetMax;
-    _minimapYSlider.continuous = YES;
-    _minimapYSlider.thumbTintColor = UIColor.whiteColor;
-    _minimapYSlider.minimumTrackTintColor = [UIColor colorWithWhite:0.78 alpha:1.0];
-    _minimapYSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.18];
-    [_minimapYSlider addTarget:self action:@selector(dsMinimapOffsetChanged:)
-               forControlEvents:UIControlEventValueChanged];
-    [_settingPageView addSubview:_minimapYSlider];
-
-    _minimapYPlusButton = ds_hosted_minimap_step_button(
-        @"plus", kDSHostedMinimapYPlusTag, @"Increase minimap Y");
-    [_minimapYPlusButton addTarget:self
-                            action:@selector(dsMinimapStepTapped:)
-                  forControlEvents:UIControlEventTouchUpInside];
-    [_settingPageView addSubview:_minimapYPlusButton];
-
-    _minimapYValueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    _minimapYValueLabel.textColor = [UIColor colorWithWhite:0.70 alpha:1.0];
-    _minimapYValueLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.5 weight:UIFontWeightMedium];
-    _minimapYValueLabel.textAlignment = NSTextAlignmentRight;
-    [_settingPageView addSubview:_minimapYValueLabel];
-
-    _resetButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_resetButton setTitle:@"Reset mặc định" forState:UIControlStateNormal];
-    [_resetButton setTitleColor:[UIColor colorWithWhite:0.85 alpha:1.0] forState:UIControlStateNormal];
-    _resetButton.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
-    _resetButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
-    _resetButton.layer.cornerRadius = 7.0;
-    _resetButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
-    _resetButton.layer.borderWidth = 0.75;
-    [_resetButton addTarget:self action:@selector(dsResetTapped:) forControlEvents:UIControlEventTouchUpInside];
-    [_settingPageView addSubview:_resetButton];
-
-    _selectedTab = 0;
-    [self dsApplyTabSelection];
-
-    _toggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _toggleButton.backgroundColor = [UIColor colorWithRed:0.05 green:0.05
-                                                    blue:0.06 alpha:0.92];
-    _toggleButton.tintColor = UIColor.whiteColor;
-    _toggleButton.layer.cornerRadius = kDSHostedMenuButtonSize * 0.5;
-    _toggleButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
-    _toggleButton.layer.borderWidth = 1.0;
-    _toggleButton.layer.shadowColor = UIColor.blackColor.CGColor;
-    _toggleButton.layer.shadowOpacity = 0.5;
-    _toggleButton.layer.shadowRadius = 8.0;
-    _toggleButton.layer.shadowOffset = CGSizeMake(0.0, 3.0);
-    UIImage *image = ds_hosted_menu_toggle_image();
-    if (image) {
-        [_toggleButton setImage:image forState:UIControlStateNormal];
-    } else {
-        [_toggleButton setTitle:@"LQ" forState:UIControlStateNormal];
-        [_toggleButton setTitleColor:ds_hosted_menu_accent() forState:UIControlStateNormal];
-        _toggleButton.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
-    }
-    [_toggleButton addTarget:self action:@selector(dsToggleTapped:) forControlEvents:UIControlEventTouchUpInside];
-    UIPanGestureRecognizer *menuPan = [[UIPanGestureRecognizer alloc]
-        initWithTarget:self action:@selector(dsMenuButtonPanned:)];
-    [_toggleButton addGestureRecognizer:menuPan];
-    [_contentView addSubview:_toggleButton];
-
-    // Seed controls from persisted state so the first render uses the saved
-    // camera zoom and minimap correction.
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    [defaults removeObjectForKey:@"lq_camxa_straight"];
-    _enableSwitch.on = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
-    _autoSmiteSwitch.on = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
-    _autoSmiteObjectivesOnlySwitch.on =
-        [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
-    // Existing installs pre-date this switch: keep enemy ESP on by default.
-    if (![defaults objectForKey:kDSHostedShowEnemiesEnabledKey]) {
-        [defaults setBool:YES forKey:kDSHostedShowEnemiesEnabledKey];
-    }
-    _showEnemiesSwitch.on = [defaults boolForKey:kDSHostedShowEnemiesEnabledKey];
-    if (![defaults objectForKey:kDSHostedShowSummonerEnabledKey]) {
-        [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
-    }
-    _showSummonerSwitch.on = [defaults boolForKey:kDSHostedShowSummonerEnabledKey];
-    id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
-    id storedAnchorX = [defaults objectForKey:kDSHostedMenuAnchorXKey];
-    id storedAnchorY = [defaults objectForKey:kDSHostedMenuAnchorYKey];
-    if (storedAnchorX && storedAnchorY) {
-        CGFloat x = (CGFloat)[storedAnchorX doubleValue];
-        CGFloat y = (CGFloat)[storedAnchorY doubleValue];
-        if (isfinite(x) && isfinite(y) && x >= 0.0 && x <= 1.0 &&
-            y >= 0.0 && y <= 1.0) {
-            _buttonAnchorUnit = CGPointMake(x, y);
-            _hasButtonAnchor = YES;
-        }
-    }
-    id storedPanelX = [defaults objectForKey:kDSHostedMenuPanelXKey];
-    id storedPanelY = [defaults objectForKey:kDSHostedMenuPanelYKey];
-    if (storedPanelX && storedPanelY) {
-        CGFloat x = (CGFloat)[storedPanelX doubleValue];
-        CGFloat y = (CGFloat)[storedPanelY doubleValue];
-        if (isfinite(x) && isfinite(y) && x >= 0.0 && x <= 1.0 &&
-            y >= 0.0 && y <= 1.0) {
-            _panelAnchorUnit = CGPointMake(x, y);
-            _hasPanelAnchor = YES;
-        }
-    }
-    float initialZoom = storedZoom ? (float)[storedZoom doubleValue] : 1.0f;
-    if (!isfinite(initialZoom)) initialZoom = 1.0f;
-    _zoomSlider.value = fminf(fmaxf(initialZoom, kDSHostedCamZoomMin),
-                              kDSHostedCamZoomMax);
-    ds_lq_camera_zoom_set(_enableSwitch.on, _zoomSlider.value);
-    ds_lq_auto_smite_set(_autoSmiteSwitch.on);
-    ds_lq_auto_smite_objectives_only_set(
-        _autoSmiteObjectivesOnlySwitch.on);
-    CGPoint minimapOffset = ds_hosted_minimap_offset();
-    _minimapXSlider.value = (float)minimapOffset.x;
-    _minimapYSlider.value = (float)minimapOffset.y;
-
-    [self dsSetExpanded:g_hostedMenuExpanded];
-    [self dsUpdateValueLabel];
     [self dsApplyOrientation];
 }
 
@@ -1374,341 +981,74 @@ static void ds_hosted_menu_set_expanded(BOOL expanded);
 - (BOOL)prefersStatusBarHidden { return YES; }
 
 - (void)dsSetExpanded:(BOOL)expanded {
-    BOOL desiredPanelHidden = !expanded;
-    BOOL changed = g_hostedMenuExpanded != expanded ||
-                   _panelView.hidden != desiredPanelHidden;
-    g_hostedMenuExpanded = expanded;
-    if (!changed) return;
-    _panelView.hidden = desiredPanelHidden;
-    [self dsLayoutMenu];
-}
-
-- (void)dsApplyTabSelection {
-    BOOL espActive = (_selectedTab == 0);
-    _espPageView.hidden = !espActive;
-    _settingPageView.hidden = espActive;
-    _espTabButton.backgroundColor = espActive
-        ? [UIColor colorWithWhite:1.0 alpha:0.12] : UIColor.clearColor;
-    _settingTabButton.backgroundColor = !espActive
-        ? [UIColor colorWithWhite:1.0 alpha:0.12] : UIColor.clearColor;
-    UIColor *activeTint = [UIColor colorWithWhite:0.96 alpha:1.0];
-    UIColor *idleTint = [UIColor colorWithWhite:0.52 alpha:1.0];
-    _espTabButton.tintColor = espActive ? activeTint : idleTint;
-    [_espTabButton setTitleColor:(espActive ? activeTint : idleTint)
-                        forState:UIControlStateNormal];
-    _settingTabButton.tintColor = !espActive ? activeTint : idleTint;
-    [_settingTabButton setTitleColor:(!espActive ? activeTint : idleTint)
-                            forState:UIControlStateNormal];
-}
-
-- (void)dsTabTapped:(UIButton *)sender {
-    _selectedTab = sender.tag;
-    [self dsApplyTabSelection];
-}
-
-- (void)dsLayoutMenu {
-    CGRect bounds = _contentView.bounds;
-    CGFloat boundsW = CGRectGetWidth(bounds);
-    CGFloat boundsH = CGRectGetHeight(bounds);
-    CGFloat panelW = MIN((CGFloat)430.0, MAX((CGFloat)330.0, boundsW - 40.0));
-    CGFloat panelH = MIN((CGFloat)252.0, MAX((CGFloat)216.0, boundsH - 36.0));
-    CGFloat defaultPanelY = MAX((CGFloat)16.0, (boundsH - panelH) * 0.5);
-    CGPoint buttonAnchor = _hasButtonAnchor
-        ? CGPointMake(_buttonAnchorUnit.x * boundsW,
-                      _buttonAnchorUnit.y * boundsH)
-        : CGPointMake(14.0 + kDSHostedMenuButtonSize * 0.5,
-                      defaultPanelY + 24.0 + kDSHostedMenuButtonSize * 0.5);
-    CGFloat buttonHalf = kDSHostedMenuButtonSize * 0.5;
-    buttonAnchor.x = MIN(MAX(buttonAnchor.x, buttonHalf + 4.0),
-                         boundsW - buttonHalf - 4.0);
-    buttonAnchor.y = MIN(MAX(buttonAnchor.y, buttonHalf + 4.0),
-                         boundsH - buttonHalf - 4.0);
-    _buttonAnchorUnit = CGPointMake(buttonAnchor.x / MAX(boundsW, 1.0),
-                                    buttonAnchor.y / MAX(boundsH, 1.0));
-    _toggleButton.bounds = CGRectMake(0, 0, kDSHostedMenuButtonSize,
-                                       kDSHostedMenuButtonSize);
-    _toggleButton.center = buttonAnchor;
-    if (!g_hostedMenuExpanded) {
-        _panelView.frame = CGRectZero;
-        return;
-    }
-
-    CGPoint panelAnchor = _hasPanelAnchor
-        ? CGPointMake(_panelAnchorUnit.x * boundsW, _panelAnchorUnit.y * boundsH)
-        : CGPointMake(boundsW * 0.5, defaultPanelY + panelH * 0.5);
-    panelAnchor.x = MIN(MAX(panelAnchor.x, panelW * 0.5 + 10.0),
-                        boundsW - panelW * 0.5 - 10.0);
-    panelAnchor.y = MIN(MAX(panelAnchor.y, panelH * 0.5 + 10.0),
-                        boundsH - panelH * 0.5 - 10.0);
-    _panelAnchorUnit = CGPointMake(panelAnchor.x / MAX(boundsW, 1.0),
-                                   panelAnchor.y / MAX(boundsH, 1.0));
-    CGFloat panelX = panelAnchor.x - panelW * 0.5;
-    CGFloat panelY = panelAnchor.y - panelH * 0.5;
-    _panelView.frame = CGRectMake(panelX, panelY, panelW, panelH);
-
-    // Header
-    CGFloat headerH = 36.0;
-    _titleLabel.frame = CGRectMake(14.0, 0.0, panelW - 52.0, headerH);
-    _closeButton.frame = CGRectMake(panelW - 38.0, 2.0, 32.0, 32.0);
-    _headerSeparator.frame = CGRectMake(0.0, headerH, panelW, 0.5);
-
-    // Left sidebar (ESP / Setting)
-    CGFloat sidebarW = 98.0;
-    CGFloat bodyY = headerH + 0.5;
-    CGFloat bodyH = panelH - bodyY;
-    _sidebarView.frame = CGRectMake(0.0, bodyY, sidebarW, bodyH);
-    _sidebarSeparator.frame = CGRectMake(sidebarW, bodyY, 0.5, bodyH);
-    _espTabButton.frame = CGRectMake(8.0, 10.0, sidebarW - 16.0, 32.0);
-    _settingTabButton.frame = CGRectMake(8.0, 48.0, sidebarW - 16.0, 32.0);
-
-    // Right page container
-    CGFloat pageX = sidebarW + 0.5;
-    CGFloat pageW = panelW - pageX;
-    _espPageView.frame = CGRectMake(pageX, bodyY, pageW, bodyH);
-    _settingPageView.frame = CGRectMake(pageX, bodyY, pageW, bodyH);
-
-    // ESP tab rows
-    CGFloat espRowH = 44.0;
-    CGFloat padX = 14.0;
-    _showEnemiesLabel.frame = CGRectMake(padX, 0.0, pageW - 80.0, espRowH);
-    _showEnemiesSwitch.frame = CGRectMake(pageW - 62.0, (espRowH - 31.0) * 0.5, 51.0, 31.0);
-    _espRowSep1.frame = CGRectMake(padX, espRowH, pageW - padX * 2.0, 0.5);
-
-    _showSummonerLabel.frame = CGRectMake(padX, espRowH, pageW - 80.0, espRowH);
-    _showSummonerSwitch.frame = CGRectMake(pageW - 62.0, espRowH + (espRowH - 31.0) * 0.5, 51.0, 31.0);
-    _espRowSep2.frame = CGRectMake(padX, espRowH * 2.0, pageW - padX * 2.0, 0.5);
-
-    _autoSmiteLabel.frame = CGRectMake(padX, espRowH * 2.0, pageW - 80.0, espRowH);
-    _autoSmiteSwitch.frame = CGRectMake(pageW - 62.0, espRowH * 2.0 + (espRowH - 31.0) * 0.5, 51.0, 31.0);
-    _espRowSep3.frame = CGRectMake(padX, espRowH * 3.0, pageW - padX * 2.0, 0.5);
-
-    _autoSmiteObjectivesOnlyLabel.frame = CGRectMake(padX, espRowH * 3.0, pageW - 80.0, espRowH);
-    _autoSmiteObjectivesOnlySwitch.frame = CGRectMake(pageW - 62.0, espRowH * 3.0 + (espRowH - 31.0) * 0.5, 51.0, 31.0);
-
-    // Setting tab rows
-    CGFloat sRowH = 38.0;
-    _enableLabel.frame = CGRectMake(padX, 0.0, pageW - 80.0, sRowH);
-    _enableSwitch.frame = CGRectMake(pageW - 62.0, (sRowH - 31.0) * 0.5, 51.0, 31.0);
-    _settingRowSep1.frame = CGRectMake(padX, sRowH, pageW - padX * 2.0, 0.5);
-
-    _zoomLabel.frame = CGRectMake(padX, sRowH, 46.0, sRowH);
-    _zoomValueLabel.frame = CGRectMake(pageW - 58.0, sRowH, 44.0, sRowH);
-    _zoomSlider.frame = CGRectMake(62.0, sRowH + (sRowH - 24.0) * 0.5, pageW - 124.0, 24.0);
-    _settingRowSep2.frame = CGRectMake(padX, sRowH * 2.0, pageW - padX * 2.0, 0.5);
-
-    _minimapXLabel.frame = CGRectMake(padX, sRowH * 2.0, 42.0, sRowH);
-    _minimapXMinusButton.frame = CGRectMake(58.0, sRowH * 2.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
-    _minimapXSlider.frame = CGRectMake(86.0, sRowH * 2.0 + (sRowH - 24.0) * 0.5, pageW - 158.0, 24.0);
-    _minimapXPlusButton.frame = CGRectMake(pageW - 68.0, sRowH * 2.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
-    _minimapXValueLabel.frame = CGRectMake(pageW - 42.0, sRowH * 2.0, 28.0, sRowH);
-    _settingRowSep3.frame = CGRectMake(padX, sRowH * 3.0, pageW - padX * 2.0, 0.5);
-
-    _minimapYLabel.frame = CGRectMake(padX, sRowH * 3.0, 42.0, sRowH);
-    _minimapYMinusButton.frame = CGRectMake(58.0, sRowH * 3.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
-    _minimapYSlider.frame = CGRectMake(86.0, sRowH * 3.0 + (sRowH - 24.0) * 0.5, pageW - 158.0, 24.0);
-    _minimapYPlusButton.frame = CGRectMake(pageW - 68.0, sRowH * 3.0 + (sRowH - 24.0) * 0.5, 24.0, 24.0);
-    _minimapYValueLabel.frame = CGRectMake(pageW - 42.0, sRowH * 3.0, 28.0, sRowH);
-
-    _resetButton.frame = CGRectMake(padX, bodyH - 36.0, pageW - padX * 2.0, 28.0);
-}
-
-- (void)dsToggleTapped:(UIButton *)sender {
-    (void)sender;
-    ds_hosted_menu_set_expanded(!g_hostedMenuExpanded);
-}
-
-- (void)dsCloseTapped:(UIButton *)sender {
-    (void)sender;
-    ds_hosted_menu_set_expanded(NO);
-}
-
-- (void)dsMenuButtonPanned:(UIPanGestureRecognizer *)gesture {
-    CGRect bounds = _contentView.bounds;
-    CGFloat boundsW = CGRectGetWidth(bounds);
-    CGFloat boundsH = CGRectGetHeight(bounds);
-    if (boundsW <= 0.0 || boundsH <= 0.0) return;
-    if (gesture.state == UIGestureRecognizerStateBegan) {
-        _dragStartAnchor = CGPointMake(_buttonAnchorUnit.x * boundsW,
-                                       _buttonAnchorUnit.y * boundsH);
-    }
-    CGPoint translation = [gesture translationInView:_contentView];
-    CGPoint anchor = CGPointMake(_dragStartAnchor.x + translation.x,
-                                 _dragStartAnchor.y + translation.y);
-    CGFloat half = kDSHostedMenuButtonSize * 0.5;
-    anchor.x = MIN(MAX(anchor.x, half + 4.0), boundsW - half - 4.0);
-    anchor.y = MIN(MAX(anchor.y, half + 4.0), boundsH - half - 4.0);
-    _buttonAnchorUnit = CGPointMake(anchor.x / boundsW, anchor.y / boundsH);
-    _hasButtonAnchor = YES;
-    [self dsLayoutMenu];
-    if (gesture.state == UIGestureRecognizerStateEnded ||
-        gesture.state == UIGestureRecognizerStateCancelled) {
-        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        [defaults setDouble:_buttonAnchorUnit.x forKey:kDSHostedMenuAnchorXKey];
-        [defaults setDouble:_buttonAnchorUnit.y forKey:kDSHostedMenuAnchorYKey];
-    }
-}
-
-- (void)dsMenuPanelPanned:(UIPanGestureRecognizer *)gesture {
-    CGRect bounds = _contentView.bounds;
-    CGFloat boundsW = CGRectGetWidth(bounds);
-    CGFloat boundsH = CGRectGetHeight(bounds);
-    if (boundsW <= 0.0 || boundsH <= 0.0) return;
-    if (gesture.state == UIGestureRecognizerStateBegan) {
-        _dragStartAnchor = CGPointMake(_panelAnchorUnit.x * boundsW,
-                                       _panelAnchorUnit.y * boundsH);
-    }
-    CGPoint translation = [gesture translationInView:_contentView];
-    CGFloat panelW = CGRectGetWidth(_panelView.bounds);
-    CGFloat panelH = CGRectGetHeight(_panelView.bounds);
-    CGPoint anchor = CGPointMake(_dragStartAnchor.x + translation.x,
-                                 _dragStartAnchor.y + translation.y);
-    anchor.x = MIN(MAX(anchor.x, panelW * 0.5 + 10.0),
-                       boundsW - panelW * 0.5 - 10.0);
-    anchor.y = MIN(MAX(anchor.y, panelH * 0.5 + 10.0),
-                       boundsH - panelH * 0.5 - 10.0);
-    _panelAnchorUnit = CGPointMake(anchor.x / boundsW, anchor.y / boundsH);
-    _hasPanelAnchor = YES;
-    [self dsLayoutMenu];
-    if (gesture.state == UIGestureRecognizerStateEnded ||
-        gesture.state == UIGestureRecognizerStateCancelled) {
-        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        [defaults setDouble:_panelAnchorUnit.x forKey:kDSHostedMenuPanelXKey];
-        [defaults setDouble:_panelAnchorUnit.y forKey:kDSHostedMenuPanelYKey];
+    if (!_madnessMenu) return;
+    if (expanded) {
+        [_madnessMenu previewOpen];
+    } else {
+        [_madnessMenu previewClose];
     }
 }
 
 - (void)dsApplyOrientation {
+    [self dsApplyOrientation:ds_active_orientation() duration:0.0];
+}
+
+- (void)dsApplyOrientation:(UIInterfaceOrientation)targetOrientation duration:(NSTimeInterval)duration {
     if (!_contentView) return;
     CGRect windowBounds = self.view.bounds;
-    int orientation = (int)ds_active_orientation();
+    if (CGRectIsEmpty(windowBounds)) {
+        windowBounds = UIScreen.mainScreen.bounds;
+    }
+    int orientation = (int)targetOrientation;
+    if (orientation == (int)UIInterfaceOrientationUnknown) {
+        orientation = (int)ds_active_orientation();
+    }
     if (_hasAppliedOrientation && _appliedOrientation == orientation &&
         CGRectEqualToRect(_appliedWindowBounds, windowBounds)) return;
     _hasAppliedOrientation = YES;
     _appliedOrientation = orientation;
     _appliedWindowBounds = windowBounds;
+    g_hostedMenuLastOrientation = orientation;
 
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _contentView.center = CGPointMake(CGRectGetWidth(windowBounds) * 0.5,
-                                      CGRectGetHeight(windowBounds) * 0.5);
-    if (UIInterfaceOrientationIsLandscape((UIInterfaceOrientation)orientation)) {
-        _contentView.bounds = CGRectMake(0, 0, CGRectGetHeight(windowBounds),
-                                         CGRectGetWidth(windowBounds));
-        double angle = (orientation == UIInterfaceOrientationLandscapeLeft)
-            ? -M_PI_2 : M_PI_2;
-        _contentView.transform = CGAffineTransformMakeRotation(angle);
+    void (^layoutBlock)(void) = ^{
+        _contentView.center = CGPointMake(CGRectGetWidth(windowBounds) * 0.5, CGRectGetHeight(windowBounds) * 0.5);
+        if (UIInterfaceOrientationIsLandscape((UIInterfaceOrientation)orientation)) {
+            _contentView.bounds = CGRectMake(0, 0, CGRectGetHeight(windowBounds), CGRectGetWidth(windowBounds));
+            double angle = (orientation == UIInterfaceOrientationLandscapeLeft) ? -M_PI_2 : M_PI_2;
+            _contentView.transform = CGAffineTransformMakeRotation(angle);
+        } else {
+            _contentView.bounds = windowBounds;
+            _contentView.transform = CGAffineTransformIdentity;
+        }
+        if (_madnessMenu) {
+            _madnessMenu.frame = _contentView.bounds;
+        }
+    };
+
+    if (duration > 0.001) {
+        [UIView animateWithDuration:duration
+                              delay:0.0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseInOut
+                         animations:layoutBlock
+                         completion:nil];
     } else {
-        _contentView.bounds = windowBounds;
-        _contentView.transform = CGAffineTransformIdentity;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        layoutBlock();
+        [CATransaction commit];
     }
-    [CATransaction commit];
-    [self dsLayoutMenu];
 }
 
 - (BOOL)dsShouldAcceptHitView:(UIView *)hitView {
-    if (!hitView || hitView == self.view || hitView == _contentView) return NO;
+    if (!hitView || hitView == self.view || hitView == _contentView || hitView == _madnessMenu) return NO;
     for (UIView *view = hitView; view; view = view.superview) {
-        if (view == _toggleButton) return YES;
-        if (view == _panelView) return g_hostedMenuExpanded;
+        if (view == _madnessMenu.panel || view == _madnessMenu.dragMap) return YES;
     }
     return NO;
 }
 
-- (void)dsEnableSwitchChanged:(UISwitch *)sender {
-    ds_lq_camera_zoom_set(sender.on, _zoomSlider.value);
-}
-
-- (void)dsAutoSmiteSwitchChanged:(UISwitch *)sender {
-    ds_lq_auto_smite_set(sender.on);
-}
-
-- (void)dsAutoSmiteObjectivesOnlySwitchChanged:(UISwitch *)sender {
-    ds_lq_auto_smite_objectives_only_set(sender.on);
-}
-
-- (void)dsShowEnemiesSwitchChanged:(UISwitch *)sender {
-    ds_lq_show_enemies_set(sender.on);
-    // Repaint immediately with the current live source; waiting for the next
-    // reader snapshot made the switch look unresponsive.
-    if (NSThread.isMainThread) ds_hosted_apply_lq();
-}
-
-- (void)dsShowSummonerSwitchChanged:(UISwitch *)sender {
-    ds_lq_show_summoner_set(sender.on);
-    if (NSThread.isMainThread) ds_hosted_apply_lq();
-}
-
-- (void)dsZoomSliderChanged:(UISlider *)sender {
-    // Moving the slider is an explicit request to use camera zoom. Keeping the
-    // switch off here made every slider event restore the stock value.
-    if (!_enableSwitch.on) {
-        [_enableSwitch setOn:YES animated:YES];
-    }
-    ds_lq_camera_zoom_set(true, sender.value);
-    [self dsUpdateValueLabel];
-}
-
-- (void)dsMinimapOffsetChanged:(UISlider *)sender {
-    (void)sender;
-    ds_hosted_minimap_set_offset(CGPointMake(_minimapXSlider.value,
-                                             _minimapYSlider.value));
-    [self dsUpdateValueLabel];
-}
-
-- (void)dsMinimapStepTapped:(UIButton *)sender {
-    UISlider *slider = nil;
-    float delta = 0.0f;
-    switch (sender.tag) {
-        case kDSHostedMinimapXMinusTag:
-            slider = _minimapXSlider;
-            delta = -1.0f;
-            break;
-        case kDSHostedMinimapXPlusTag:
-            slider = _minimapXSlider;
-            delta = 1.0f;
-            break;
-        case kDSHostedMinimapYMinusTag:
-            slider = _minimapYSlider;
-            delta = -1.0f;
-            break;
-        case kDSHostedMinimapYPlusTag:
-            slider = _minimapYSlider;
-            delta = 1.0f;
-            break;
-        default:
-            return;
-    }
-    float value = fminf(fmaxf(slider.value + delta, slider.minimumValue),
-                        slider.maximumValue);
-    [slider setValue:value animated:NO];
-    [self dsMinimapOffsetChanged:slider];
-}
-
-- (void)dsResetTapped:(UIButton *)sender {
-    (void)sender;
-    _enableSwitch.on = NO;
-    _autoSmiteSwitch.on = NO;
-    _autoSmiteObjectivesOnlySwitch.on = NO;
-    _showEnemiesSwitch.on = YES;
-    _showSummonerSwitch.on = YES;
-    [_zoomSlider setValue:1.0f animated:YES];
-    [_minimapXSlider setValue:0.0f animated:YES];
-    [_minimapYSlider setValue:0.0f animated:YES];
-    ds_lq_camera_zoom_set(false, 1.0f);
-    ds_lq_auto_smite_set(false);
-    ds_lq_auto_smite_objectives_only_set(false);
-    ds_lq_show_enemies_set(true);
-    ds_lq_show_summoner_set(true);
-    ds_hosted_minimap_set_offset(CGPointZero);
-    [self dsUpdateValueLabel];
-}
-
-- (void)dsUpdateValueLabel {
-    _zoomValueLabel.text = [NSString stringWithFormat:@"%.2f", _zoomSlider.value];
-    _minimapXValueLabel.text = [NSString stringWithFormat:@"%+.0f",
-                               _minimapXSlider.value];
-    _minimapYValueLabel.text = [NSString stringWithFormat:@"%+.0f",
-                               _minimapYSlider.value];
+- (UIButton *)toggleButton {
+    return _madnessMenu.handle ?: _madnessMenu.panel;
 }
 
 @end
