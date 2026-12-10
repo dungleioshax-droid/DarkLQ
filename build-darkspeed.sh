@@ -54,6 +54,59 @@ if [ "${DARKSPEED_UNSIGNED:-0}" = "1" ]; then
 fi
 
 echo "Building DarkPubg $version"
+if command -v swift >/dev/null 2>&1 && [ -f "$PWD/supports/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg" ]; then
+    swift - "$PWD/supports/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg" <<'SWIFT'
+import AppKit
+import Foundation
+
+let path = CommandLine.arguments[1]
+guard let src = NSImage(contentsOfFile: path) else { exit(1) }
+let size = NSSize(width: 1024, height: 1024)
+let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: 1024,
+    pixelsHigh: 1024,
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+)!
+rep.size = size
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+src.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1.0)
+
+let barH: CGFloat = 215.0
+NSColor.white.setFill()
+NSRect(x: 0, y: 0, width: 1024, height: barH).fill()
+
+NSColor(white: 0.0, alpha: 0.18).setFill()
+NSRect(x: 0, y: barH, width: 1024, height: 3).fill()
+
+let font = NSFont.systemFont(ofSize: 136, weight: .heavy)
+let attrs: [NSAttributedString.Key: Any] = [
+    .font: font,
+    .foregroundColor: NSColor.black
+]
+let title = "DarkSword" as NSString
+let tSize = title.size(withAttributes: attrs)
+let tRect = NSRect(
+    x: (1024.0 - tSize.width) * 0.5,
+    y: (barH - tSize.height) * 0.5 + 4.0,
+    width: tSize.width,
+    height: tSize.height
+)
+title.draw(in: tRect, withAttributes: attrs)
+NSGraphicsContext.restoreGraphicsState()
+
+if let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.95]) {
+    try jpg.write(to: URL(fileURLWithPath: path))
+}
+SWIFT
+fi
 echo "Using split DSBridge fragments:"
 for relative_path in $bridge_fragments; do
     echo "  $relative_path"
