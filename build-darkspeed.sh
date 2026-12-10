@@ -68,8 +68,8 @@ fi
 
 mkdir -p "$temporary_dir/Payload" "$package_dir"
 cp -R "$application_path" "$temporary_dir/Payload/DarkPubg.app"
-if command -v sips >/dev/null 2>&1 && [ -f "$repo_root/supports/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg" ]; then
-    sips -s format png -z 180 180 "$repo_root/supports/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg" --out "$temporary_dir/Payload/DarkPubg.app/icon.png" >/dev/null
+if command -v sips >/dev/null 2>&1 && [ -f "$PWD/supports/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg" ]; then
+    sips -s format png -z 180 180 "$PWD/supports/Assets.xcassets/AppIcon.appiconset/AppIcon.jpg" --out "$temporary_dir/Payload/DarkPubg.app/icon.png" >/dev/null
 fi
 rm -f "$package_path"
 (cd "$temporary_dir" && /usr/bin/zip -qry "$package_path" Payload)
