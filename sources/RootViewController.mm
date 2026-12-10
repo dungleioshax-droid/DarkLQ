@@ -277,10 +277,6 @@ static BOOL IsPUBGProcessRunning(void) {
     UILabel *_secHeaderLabel;
     UILabel *_secRow1Title;
     UILabel *_secRow1Val;
-    UILabel *_secRow2Title;
-    UILabel *_secRow2Val;
-    UILabel *_secRow3Title;
-    UILabel *_secRow3Val;
 
     // App Details Card
     UILabel *_infoRow1Title;
@@ -1034,7 +1030,7 @@ static BOOL IsPUBGProcessRunning(void) {
         [_langThumbView.widthAnchor constraintEqualToAnchor:_langViButton.widthAnchor],
     ]];
 
-    // --------------------------------------------------------- system section
+    // --------------------------------------------------------- community / Zalo section
     _secHeaderLabel = [[UILabel alloc] init];
     _secHeaderLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _secHeaderLabel.textColor = DSColorTextSecondary();
@@ -1044,99 +1040,71 @@ static BOOL IsPUBGProcessRunning(void) {
     UIView *systemCard = [[UIView alloc] init];
     systemCard.translatesAutoresizingMaskIntoConstraints = NO;
     DSApplyCard(systemCard, DSRadiusCard);
+    systemCard.userInteractionEnabled = YES;
+    UITapGestureRecognizer *zaloTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openZaloGroupTapped:)];
+    [systemCard addGestureRecognizer:zaloTap];
     [_settingContentView addSubview:systemCard];
 
-    auto makeSecRow = ^UIView *(NSString *iconName, UIColor *iconBg, UILabel *titleLbl, UILabel *valueLbl,
-                                UIView *topView, BOOL last) {
-        UIView *row = [[UIView alloc] init];
-        row.translatesAutoresizingMaskIntoConstraints = NO;
-        [systemCard addSubview:row];
+    UIView *zaloIconBox = [[UIView alloc] init];
+    zaloIconBox.translatesAutoresizingMaskIntoConstraints = NO;
+    zaloIconBox.backgroundColor = DSColorAccent();
+    zaloIconBox.layer.cornerRadius = 7.0;
+    zaloIconBox.layer.cornerCurve = kCACornerCurveContinuous;
+    [systemCard addSubview:zaloIconBox];
 
-        UIView *iconBox = [[UIView alloc] init];
-        iconBox.translatesAutoresizingMaskIntoConstraints = NO;
-        iconBox.backgroundColor = iconBg;
-        iconBox.layer.cornerRadius = 7.0;
-        iconBox.layer.cornerCurve = kCACornerCurveContinuous;
-        [row addSubview:iconBox];
-
-        UIImageView *iv = [[UIImageView alloc] initWithImage:
-            [UIImage systemImageNamed:iconName
-                    withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14.0
-                                                                                    weight:UIImageSymbolWeightMedium]]];
-        iv.translatesAutoresizingMaskIntoConstraints = NO;
-        iv.tintColor = UIColor.whiteColor;
-        iv.contentMode = UIViewContentModeScaleAspectFit;
-        [iconBox addSubview:iv];
-
-        titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
-        titleLbl.textColor = DSColorTextPrimary();
-        titleLbl.font = DSFontBody(15.0, UIFontWeightRegular);
-        titleLbl.adjustsFontSizeToFitWidth = YES;
-        titleLbl.minimumScaleFactor = 0.78;
-        [titleLbl setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        [row addSubview:titleLbl];
-
-        valueLbl.translatesAutoresizingMaskIntoConstraints = NO;
-        valueLbl.textColor = DSColorTextSecondary();
-        valueLbl.font = DSFontBody(14.0, UIFontWeightRegular);
-        valueLbl.textAlignment = NSTextAlignmentRight;
-        valueLbl.adjustsFontSizeToFitWidth = YES;
-        valueLbl.minimumScaleFactor = 0.75;
-        [valueLbl setContentCompressionResistancePriority:UILayoutPriorityDefaultLow + 1 forAxis:UILayoutConstraintAxisHorizontal];
-        [row addSubview:valueLbl];
-
-        [NSLayoutConstraint activateConstraints:@[
-            [row.leadingAnchor constraintEqualToAnchor:systemCard.leadingAnchor],
-            [row.trailingAnchor constraintEqualToAnchor:systemCard.trailingAnchor],
-            [row.heightAnchor constraintEqualToConstant:44.0],
-
-            [iconBox.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:16.0],
-            [iconBox.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-            [iconBox.widthAnchor constraintEqualToConstant:29.0],
-            [iconBox.heightAnchor constraintEqualToConstant:29.0],
-            [iv.centerXAnchor constraintEqualToAnchor:iconBox.centerXAnchor],
-            [iv.centerYAnchor constraintEqualToAnchor:iconBox.centerYAnchor],
-
-            [titleLbl.leadingAnchor constraintEqualToAnchor:iconBox.trailingAnchor constant:14.0],
-            [titleLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-            [valueLbl.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-16.0],
-            [valueLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-            [valueLbl.leadingAnchor constraintGreaterThanOrEqualToAnchor:titleLbl.trailingAnchor constant:10.0],
-        ]];
-
-        if (topView) {
-            [row.topAnchor constraintEqualToAnchor:topView.bottomAnchor].active = YES;
-        } else {
-            [row.topAnchor constraintEqualToAnchor:systemCard.topAnchor].active = YES;
-        }
-
-        if (!last) {
-            UIView *hair = [[UIView alloc] init];
-            hair.translatesAutoresizingMaskIntoConstraints = NO;
-            hair.backgroundColor = DSColorHairline();
-            [systemCard addSubview:hair];
-            [NSLayoutConstraint activateConstraints:@[
-                [hair.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-                [hair.leadingAnchor constraintEqualToAnchor:systemCard.leadingAnchor constant:59.0],
-                [hair.trailingAnchor constraintEqualToAnchor:systemCard.trailingAnchor],
-                [hair.heightAnchor constraintEqualToConstant:0.5],
-            ]];
-        }
-        return row;
-    };
+    UIImageView *zaloIV = [[UIImageView alloc] initWithImage:
+        [UIImage systemImageNamed:@"bubble.left.and.bubble.right.fill"
+                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14.0
+                                                                                weight:UIImageSymbolWeightMedium]]];
+    zaloIV.translatesAutoresizingMaskIntoConstraints = NO;
+    zaloIV.tintColor = UIColor.whiteColor;
+    zaloIV.contentMode = UIViewContentModeScaleAspectFit;
+    [zaloIconBox addSubview:zaloIV];
 
     _secRow1Title = [[UILabel alloc] init];
+    _secRow1Title.translatesAutoresizingMaskIntoConstraints = NO;
+    _secRow1Title.textColor = DSColorTextPrimary();
+    _secRow1Title.font = DSFontBody(15.0, UIFontWeightMedium);
+    [systemCard addSubview:_secRow1Title];
+
     _secRow1Val = [[UILabel alloc] init];
-    _secRow2Title = [[UILabel alloc] init];
-    _secRow2Val = [[UILabel alloc] init];
-    _secRow3Title = [[UILabel alloc] init];
-    _secRow3Val = [[UILabel alloc] init];
+    _secRow1Val.translatesAutoresizingMaskIntoConstraints = NO;
+    _secRow1Val.textColor = DSColorAccent();
+    _secRow1Val.font = DSFontBody(13.5, UIFontWeightRegular);
+    _secRow1Val.textAlignment = NSTextAlignmentRight;
+    _secRow1Val.adjustsFontSizeToFitWidth = YES;
+    _secRow1Val.minimumScaleFactor = 0.75;
+    [systemCard addSubview:_secRow1Val];
 
-    UIView *secRow1 = makeSecRow(@"lock.shield.fill", DSColorSuccess(), _secRow1Title, _secRow1Val, nil, NO);
-    UIView *secRow2 = makeSecRow(@"speedometer", DSColorAccent(), _secRow2Title, _secRow2Val, secRow1, NO);
-    UIView *secRow3 = makeSecRow(@"cpu.fill", DSColorWarning(), _secRow3Title, _secRow3Val, secRow2, YES);
+    UIImageView *zaloChevron = [[UIImageView alloc] initWithImage:
+        [UIImage systemImageNamed:@"chevron.right"
+                withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12.0
+                                                                                weight:UIImageSymbolWeightSemibold]]];
+    zaloChevron.translatesAutoresizingMaskIntoConstraints = NO;
+    zaloChevron.tintColor = DSColorTextTertiary();
+    zaloChevron.contentMode = UIViewContentModeScaleAspectFit;
+    [systemCard addSubview:zaloChevron];
 
-    [systemCard.bottomAnchor constraintEqualToAnchor:secRow3.bottomAnchor].active = YES;
+    [NSLayoutConstraint activateConstraints:@[
+        [systemCard.heightAnchor constraintEqualToConstant:48.0],
+        [zaloIconBox.leadingAnchor constraintEqualToAnchor:systemCard.leadingAnchor constant:16.0],
+        [zaloIconBox.centerYAnchor constraintEqualToAnchor:systemCard.centerYAnchor],
+        [zaloIconBox.widthAnchor constraintEqualToConstant:29.0],
+        [zaloIconBox.heightAnchor constraintEqualToConstant:29.0],
+        [zaloIV.centerXAnchor constraintEqualToAnchor:zaloIconBox.centerXAnchor],
+        [zaloIV.centerYAnchor constraintEqualToAnchor:zaloIconBox.centerYAnchor],
+
+        [_secRow1Title.leadingAnchor constraintEqualToAnchor:zaloIconBox.trailingAnchor constant:14.0],
+        [_secRow1Title.centerYAnchor constraintEqualToAnchor:systemCard.centerYAnchor],
+
+        [zaloChevron.trailingAnchor constraintEqualToAnchor:systemCard.trailingAnchor constant:-14.0],
+        [zaloChevron.centerYAnchor constraintEqualToAnchor:systemCard.centerYAnchor],
+        [zaloChevron.widthAnchor constraintEqualToConstant:10.0],
+
+        [_secRow1Val.trailingAnchor constraintEqualToAnchor:zaloChevron.leadingAnchor constant:-6.0],
+        [_secRow1Val.centerYAnchor constraintEqualToAnchor:systemCard.centerYAnchor],
+        [_secRow1Val.leadingAnchor constraintGreaterThanOrEqualToAnchor:_secRow1Title.trailingAnchor constant:10.0],
+    ]];
 
     // --------------------------------------------------------- about section
     _aboutHeaderLabel = [[UILabel alloc] init];
@@ -1317,6 +1285,16 @@ static BOOL IsPUBGProcessRunning(void) {
     } completion:nil];
 }
 
+- (void)openZaloGroupTapped:(id)sender
+{
+    (void)sender;
+    if (_impactFeedbackGenerator) [_impactFeedbackGenerator impactOccurred];
+    NSURL *url = [NSURL URLWithString:@"https://zalo.me/g/xftmpk242"];
+    if (url) {
+        [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+    }
+}
+
 - (void)resetSettingsButtonTapped:(id)sender
 {
     if (_impactFeedbackGenerator) [_impactFeedbackGenerator impactOccurred];
@@ -1419,14 +1397,10 @@ static BOOL IsPUBGProcessRunning(void) {
         [_resetSettingsButton setTitle:(isEN ? @"Reset Settings" : @"Đặt lại cài đặt") forState:UIControlStateNormal];
     }
 
-    // Security & Protection
-    _secHeaderLabel.text = isEN ? @"SECURITY & ENGINE" : @"BẢO MẬT & HỆ THỐNG";
-    _secRow1Title.text = isEN ? @"Anti-Cheat Bypass" : @"Bỏ qua chống gian lận";
-    _secRow1Val.text = isEN ? @"Active (Safe)" : @"Hoạt động (An toàn)";
-    _secRow2Title.text = isEN ? @"Rendering Pipeline" : @"Luồng hiển thị ESP";
-    _secRow2Val.text = @"120 FPS Metal";
-    _secRow3Title.text = isEN ? @"Memory Privilege" : @"Đặc quyền bộ nhớ";
-    _secRow3Val.text = @"DarkSword Kernel (R/W)";
+    // Community / Zalo Group
+    _secHeaderLabel.text = isEN ? @"COMMUNITY" : @"CỘNG ĐỒNG";
+    _secRow1Title.text = isEN ? @"Zalo Group" : @"Nhóm Zalo";
+    _secRow1Val.text = @"zalo.me/g/xftmpk242";
 
     // App Details
     _aboutHeaderLabel.text = isEN ? @"ABOUT" : @"THÔNG TIN";
