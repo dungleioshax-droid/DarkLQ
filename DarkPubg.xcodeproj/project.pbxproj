@@ -763,7 +763,7 @@
 					"$(inherited)",
 				);
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DarkPubg;
+				INFOPLIST_KEY_CFBundleDisplayName = DarkLQ;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -777,7 +777,7 @@
 					"$(PROJECT_DIR)/libraries",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.huami.darkpubg;
+				PRODUCT_BUNDLE_IDENTIFIER = dskernel.aov;
 				PRODUCT_NAME = DarkPubg;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = iphonesimulator;
@@ -807,7 +807,7 @@
 					"$(inherited)",
 				);
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DarkPubg;
+				INFOPLIST_KEY_CFBundleDisplayName = DarkLQ;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -821,7 +821,7 @@
 					"$(PROJECT_DIR)/libraries",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.huami.darkpubg;
+				PRODUCT_BUNDLE_IDENTIFIER = dskernel.aov;
 				PRODUCT_NAME = DarkPubg;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = iphonesimulator;
@@ -1003,7 +1003,7 @@
 					"USE_DARKSWORD=1",
 				);
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DarkPubg;
+				INFOPLIST_KEY_CFBundleDisplayName = DarkLQ;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -1023,7 +1023,7 @@
 					"-lgrabkernel2",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.huami.darkpubg;
+				PRODUCT_BUNDLE_IDENTIFIER = dskernel.aov;
 				PRODUCT_NAME = DarkPubg;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -1060,7 +1060,7 @@
 					"USE_DARKSWORD=1",
 				);
 				INFOPLIST_FILE = Resources/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = DarkPubg;
+				INFOPLIST_KEY_CFBundleDisplayName = DarkLQ;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -1080,7 +1080,7 @@
 					"-lgrabkernel2",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.huami.darkpubg;
+				PRODUCT_BUNDLE_IDENTIFIER = dskernel.aov;
 				PRODUCT_NAME = DarkPubg;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SUPPORTED_PLATFORMS = iphoneos;

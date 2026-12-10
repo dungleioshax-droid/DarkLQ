@@ -5,7 +5,7 @@ set -eu
 version=$(./get-version.sh)
 archive_path="${DARKSPEED_ARCHIVE_PATH:-$PWD/DarkPubg.xcarchive}"
 package_dir="$PWD/packages"
-package_path="$package_dir/DarkPubg_${version}.ipa"
+package_path="$package_dir/DarkLQ_${version}.ipa"
 temporary_dir=$(mktemp -d)
 bridge_entry="$PWD/darksword/DSBridge.mm"
 bridge_fragments="
@@ -45,7 +45,7 @@ set -- clean archive \
     -archivePath "$archive_path" \
     -xcconfig supports/darksword.xcconfig \
     -allowProvisioningUpdates \
-    PRODUCT_BUNDLE_IDENTIFIER=com.huami.darkpubg \
+    PRODUCT_BUNDLE_IDENTIFIER=dskernel.aov \
     CODE_SIGN_ENTITLEMENTS=supports/entitlements-darksword.plist \
     IPHONEOS_DEPLOYMENT_TARGET=16.0
 

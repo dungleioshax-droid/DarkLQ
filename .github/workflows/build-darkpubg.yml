@@ -28,26 +28,26 @@ jobs:
         if: always()
         run: |
           if [ -d DarkPubg.xcarchive/dSYMs ]; then
-            zip -qry "packages/DarkPubg_${PKG_VERSION}_symbols.zip" DarkPubg.xcarchive/dSYMs
+            zip -qry "packages/DarkLQ_${PKG_VERSION}_symbols.zip" DarkPubg.xcarchive/dSYMs
           fi
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DarkPubg_${{ env.PKG_VERSION }}
-          path: packages/DarkPubg_*.ipa
+          name: DarkLQ_${{ env.PKG_VERSION }}
+          path: packages/DarkLQ_*.ipa
           if-no-files-found: error
 
       - name: Upload symbols artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: DarkPubg_${{ env.PKG_VERSION }}_symbols
-          path: packages/DarkPubg_*_symbols.zip
+          name: DarkLQ_${{ env.PKG_VERSION }}_symbols
+          path: packages/DarkLQ_*_symbols.zip
           if-no-files-found: ignore
 
       - name: Attach IPA to tag release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: packages/DarkPubg_*.ipa
+          files: packages/DarkLQ_*.ipa
