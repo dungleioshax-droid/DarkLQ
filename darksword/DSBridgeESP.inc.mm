@@ -8,6 +8,7 @@
 #import "KGVNHeroIcons/Herolib.h"
 #import "KGVNHeroIcons/SummonerIcon.h"
 #import "KGVNHeroIcons/SkillIcon.h"
+#import "KGVNHeroIcons/EquipIcon.h"
 
 static UIImage *g_dslqSummonerIconCache[18] = {};
 static NSMutableDictionary<NSNumber *, UIImage *> *g_dslqSkillIconCache = nil;
@@ -1854,214 +1855,6 @@ static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation) {
 
 #pragma mark - AOV icon render
 
-static UIImage *DSLQActiveEquipIconForIdCached(uint16_t equipId) {
-    if (equipId == 0) return nil;
-    static NSMutableDictionary<NSNumber *, UIImage *> *cache = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        cache = [NSMutableDictionary dictionary];
-    });
-    // Normalize support item variants (1621x/1622x/1623x -> 16201..16205)
-    uint16_t keyId = equipId;
-    if (equipId >= 16200 && equipId <= 16299) {
-        uint16_t last = equipId % 10;
-        if (last >= 1 && last <= 5) keyId = (uint16_t)(16200 + last);
-    }
-    NSNumber *key = @(keyId);
-    UIImage *cached = cache[key];
-    if (cached) return cached;
-
-    UIColor *bgTop = [UIColor colorWithRed:0.25 green:0.22 blue:0.12 alpha:1.0];
-    UIColor *bgBot = [UIColor colorWithRed:0.10 green:0.09 blue:0.06 alpha:1.0];
-    UIColor *accent = [UIColor colorWithRed:1.00 green:0.84 blue:0.32 alpha:1.0];
-    NSString *badge = @"TB";
-    int glyphKind = 0; // 0=star, 1=ice, 2=sword, 3=shield, 4=bow, 5=eye, 6=bolt, 7=cleanse, 8=cross
-
-    switch (keyId) {
-        case 1242: // Quả Cầu Băng Sương
-            bgTop = [UIColor colorWithRed:0.16 green:0.62 blue:0.95 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.04 green:0.20 blue:0.45 alpha:1.0];
-            accent = [UIColor colorWithRed:0.85 green:0.97 blue:1.00 alpha:1.0];
-            badge = @"BS";
-            glyphKind = 1;
-            break;
-        case 1149: // Thương Khung Kiếm
-            bgTop = [UIColor colorWithRed:0.20 green:0.34 blue:0.78 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.08 green:0.12 blue:0.32 alpha:1.0];
-            accent = [UIColor colorWithRed:1.00 green:0.86 blue:0.35 alpha:1.0];
-            badge = @"TK";
-            glyphKind = 2;
-            break;
-        case 1340: // Thuẫn Nham Thạch
-            bgTop = [UIColor colorWithRed:0.82 green:0.42 blue:0.10 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.35 green:0.14 blue:0.04 alpha:1.0];
-            accent = [UIColor colorWithRed:1.00 green:0.82 blue:0.45 alpha:1.0];
-            badge = @"NT";
-            glyphKind = 3;
-            break;
-        case 1145: // Cung Tà Ma
-            bgTop = [UIColor colorWithRed:0.78 green:0.12 blue:0.24 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.28 green:0.03 blue:0.09 alpha:1.0];
-            accent = [UIColor colorWithRed:1.00 green:0.72 blue:0.78 alpha:1.0];
-            badge = @"TM";
-            glyphKind = 4;
-            break;
-        case 1148: // Xạ Nhật Cung
-            bgTop = [UIColor colorWithRed:0.86 green:0.62 blue:0.12 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.36 green:0.22 blue:0.04 alpha:1.0];
-            accent = [UIColor colorWithRed:1.00 green:0.95 blue:0.65 alpha:1.0];
-            badge = @"XN";
-            glyphKind = 4;
-            break;
-        case 16201: // Trợ thủ - Thần Khiên
-            bgTop = [UIColor colorWithRed:0.10 green:0.60 blue:0.58 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.03 green:0.24 blue:0.26 alpha:1.0];
-            accent = [UIColor colorWithRed:0.72 green:1.00 blue:0.96 alpha:1.0];
-            badge = @"KH";
-            glyphKind = 3;
-            break;
-        case 16202: // Trợ thủ - Ma Nhãn (Mắt)
-            bgTop = [UIColor colorWithRed:0.55 green:0.20 blue:0.78 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.20 green:0.06 blue:0.34 alpha:1.0];
-            accent = [UIColor colorWithRed:0.95 green:0.80 blue:1.00 alpha:1.0];
-            badge = @"MT";
-            glyphKind = 5;
-            break;
-        case 16203: // Trợ thủ - Thần Tốc
-            bgTop = [UIColor colorWithRed:0.10 green:0.56 blue:0.86 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.04 green:0.20 blue:0.40 alpha:1.0];
-            accent = [UIColor colorWithRed:0.78 green:0.96 blue:1.00 alpha:1.0];
-            badge = @"TC";
-            glyphKind = 6;
-            break;
-        case 16204: // Trợ thủ - Mở Trói (Giải)
-            bgTop = [UIColor colorWithRed:0.85 green:0.66 blue:0.14 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.36 green:0.24 blue:0.04 alpha:1.0];
-            accent = [UIColor colorWithRed:1.00 green:0.98 blue:0.82 alpha:1.0];
-            badge = @"GI";
-            glyphKind = 7;
-            break;
-        case 16205: // Trợ thủ - Hồi Huyết
-            bgTop = [UIColor colorWithRed:0.14 green:0.68 blue:0.30 alpha:1.0];
-            bgBot = [UIColor colorWithRed:0.04 green:0.28 blue:0.12 alpha:1.0];
-            accent = [UIColor colorWithRed:0.82 green:1.00 blue:0.86 alpha:1.0];
-            badge = @"HH";
-            glyphKind = 8;
-            break;
-        default:
-            break;
-    }
-
-    const CGFloat dim = 54.0;
-    UIGraphicsImageRendererFormat *fmt =
-        [UIGraphicsImageRendererFormat preferredFormat];
-    fmt.scale = 1.0;
-    fmt.opaque = NO;
-    UIGraphicsImageRenderer *renderer =
-        [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(dim, dim)
-                                               format:fmt];
-    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        CGContextRef c = ctx.CGContext;
-        CGRect rect = CGRectMake(0, 0, dim, dim);
-        CGContextAddEllipseInRect(c, rect);
-        CGContextClip(c);
-
-        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        NSArray *colors = @[(__bridge id)bgTop.CGColor, (__bridge id)bgBot.CGColor];
-        CGFloat locs[2] = {0.0, 1.0};
-        CGGradientRef grad = CGGradientCreateWithColors(
-            cs, (__bridge CFArrayRef)colors, locs);
-        CGContextDrawLinearGradient(
-            c, grad, CGPointMake(dim * 0.5, 0), CGPointMake(dim * 0.5, dim), 0);
-        CGGradientRelease(grad);
-        CGColorSpaceRelease(cs);
-
-        CGContextSetStrokeColorWithColor(c, accent.CGColor);
-        CGContextSetFillColorWithColor(c, accent.CGColor);
-        CGContextSetLineCap(c, kCGLineCapRound);
-        CGContextSetLineJoin(c, kCGLineJoinRound);
-        CGFloat cx = dim * 0.5, cy = dim * 0.5;
-
-        if (glyphKind == 1) { // Frost crystal (Băng Sương)
-            CGContextSetLineWidth(c, 3.4);
-            for (int a = 0; a < 3; a++) {
-                CGFloat ang = a * (CGFloat)M_PI / 3.0;
-                CGFloat dx = cos(ang) * 15.0, dy = sin(ang) * 15.0;
-                CGContextMoveToPoint(c, cx - dx, cy - dy);
-                CGContextAddLineToPoint(c, cx + dx, cy + dy);
-            }
-            CGContextStrokePath(c);
-            CGContextFillEllipseInRect(c, CGRectMake(cx - 4.5, cy - 4.5, 9.0, 9.0));
-        } else if (glyphKind == 2) { // Sword (Thương Khung Kiếm)
-            CGContextSetLineWidth(c, 4.0);
-            CGContextMoveToPoint(c, cx - 12, cy + 12);
-            CGContextAddLineToPoint(c, cx + 13, cy - 13);
-            CGContextMoveToPoint(c, cx - 10, cy + 2);
-            CGContextAddLineToPoint(c, cx - 2, cy + 10);
-            CGContextStrokePath(c);
-        } else if (glyphKind == 3) { // Shield (Thuẫn Nham Thạch / Thần Khiên)
-            CGContextSetLineWidth(c, 3.2);
-            CGContextMoveToPoint(c, cx, cy - 15);
-            CGContextAddLineToPoint(c, cx + 13, cy - 9);
-            CGContextAddLineToPoint(c, cx + 10, cy + 6);
-            CGContextAddLineToPoint(c, cx, cy + 16);
-            CGContextAddLineToPoint(c, cx - 10, cy + 6);
-            CGContextAddLineToPoint(c, cx - 13, cy - 9);
-            CGContextClosePath(c);
-            CGContextStrokePath(c);
-        } else if (glyphKind == 4) { // Bow (Cung Tà Ma / Xạ Nhật Cung)
-            CGContextSetLineWidth(c, 3.4);
-            CGContextAddArc(c, cx - 4, cy, 14, -M_PI * 0.42, M_PI * 0.42, 0);
-            CGContextStrokePath(c);
-            CGContextSetLineWidth(c, 2.2);
-            CGContextMoveToPoint(c, cx - 12, cy);
-            CGContextAddLineToPoint(c, cx + 14, cy);
-            CGContextStrokePath(c);
-        } else if (glyphKind == 5) { // Eye (Ma Nhãn)
-            CGContextSetLineWidth(c, 3.2);
-            CGContextMoveToPoint(c, cx - 16, cy);
-            CGContextAddQuadCurveToPoint(c, cx, cy - 14, cx + 16, cy);
-            CGContextAddQuadCurveToPoint(c, cx, cy + 14, cx - 16, cy);
-            CGContextStrokePath(c);
-            CGContextFillEllipseInRect(c, CGRectMake(cx - 5, cy - 5, 10, 10));
-        } else if (glyphKind == 6) { // Lightning bolt (Thần Tốc)
-            CGContextMoveToPoint(c, cx + 3, cy - 16);
-            CGContextAddLineToPoint(c, cx - 9, cy + 2);
-            CGContextAddLineToPoint(c, cx, cy + 2);
-            CGContextAddLineToPoint(c, cx - 3, cy + 16);
-            CGContextAddLineToPoint(c, cx + 9, cy - 2);
-            CGContextAddLineToPoint(c, cx, cy - 2);
-            CGContextClosePath(c);
-            CGContextFillPath(c);
-        } else if (glyphKind == 7) { // 4-point Cleanse burst (Mở Trói / Giải)
-            CGContextMoveToPoint(c, cx, cy - 16);
-            CGContextAddLineToPoint(c, cx + 4.5, cy - 4.5);
-            CGContextAddLineToPoint(c, cx + 16, cy);
-            CGContextAddLineToPoint(c, cx + 4.5, cy + 4.5);
-            CGContextAddLineToPoint(c, cx, cy + 16);
-            CGContextAddLineToPoint(c, cx - 4.5, cy + 4.5);
-            CGContextAddLineToPoint(c, cx - 16, cy);
-            CGContextAddLineToPoint(c, cx - 4.5, cy - 4.5);
-            CGContextClosePath(c);
-            CGContextFillPath(c);
-        } else if (glyphKind == 8) { // Healing cross (Hồi Huyết)
-            CGContextFillRect(c, CGRectMake(cx - 4, cy - 13, 8, 26));
-            CGContextFillRect(c, CGRectMake(cx - 13, cy - 4, 26, 8));
-        } else {
-            NSDictionary *a = @{
-                NSFontAttributeName: [UIFont boldSystemFontOfSize:20.0],
-                NSForegroundColorAttributeName: accent,
-            };
-            CGSize sz = [badge sizeWithAttributes:a];
-            [badge drawAtPoint:CGPointMake((dim - sz.width) * 0.5,
-                                           (dim - sz.height) * 0.5)
-                withAttributes:a];
-        }
-    }];
-    if (img) cache[key] = img;
-    return img;
-}
-
 static void ds_hosted_lq_hide_all(void) {
     g_hostedLQWasBigMapActive = NO;
     for (int i = 0; i < kDSLQMaxEnemies; i++) {
@@ -2537,15 +2330,15 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *eqDim = g_hostedLQActiveEquipDimOverlays[slot];
                 CATextLayer *eqLabel = g_hostedLQActiveEquipLabels[slot];
                 if (eqIcon) {
-                    BOOL hasEquip = hero.activeEquipId != 0;
+                    UIImage *eqImg = hero.activeEquipId != 0
+                        ? DSLQActiveEquipIconForIdCached(hero.activeEquipId)
+                        : nil;
+                    BOOL hasEquip = (eqImg != nil);
                     if (hasEquip) {
                         if (g_hostedLQActiveEquipRenderedIds[slot] !=
                                 hero.activeEquipId ||
                             eqIcon.contents == nil) {
-                            UIImage *eqImg =
-                                DSLQActiveEquipIconForIdCached(hero.activeEquipId);
-                            eqIcon.contents = eqImg
-                                ? (__bridge id)eqImg.CGImage : nil;
+                            eqIcon.contents = (__bridge id)eqImg.CGImage;
                             g_hostedLQActiveEquipRenderedIds[slot] =
                                 hero.activeEquipId;
                         }

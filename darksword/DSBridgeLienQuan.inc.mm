@@ -2276,7 +2276,7 @@ static bool ds_lq_is_known_active_equip(uint16_t equipId) {
     // Trang bị Trợ Thủ (Đại Địa 1621x, Thanh Thủy 1622x, Liệt Hỏa 1623x, ...)
     if (equipId >= 16200 && equipId <= 16299) {
         uint16_t last = equipId % 10;
-        return last >= 1 && last <= 5;
+        return last >= 1 && last <= 7;
     }
     return false;
 }
