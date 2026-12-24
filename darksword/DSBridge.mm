@@ -890,6 +890,7 @@ typedef struct {
     bool skillCooldownValid[3];
     bool skillHasBean[3];
     int32_t skillBeanCount[3];
+    float skillBeanProgress[3];
     bool ultimateCooldownValid;
     bool talentCooldownValid;
     uint32_t summonerSkillId[2];
@@ -898,11 +899,13 @@ typedef struct {
     bool summonerValid[2];
     bool summonerHasBean[2];
     int32_t summonerBeanCount[2];
+    float summonerBeanProgress[2];
     uint16_t activeEquipId;
     int32_t activeEquipCooldown;
     bool activeEquipCooldownValid;
     bool activeEquipHasBean;
     int32_t activeEquipBeanCount;
+    float activeEquipBeanProgress;
     bool minimapValid;
     float minimapCenterXPx;
     float minimapCenterYPx;

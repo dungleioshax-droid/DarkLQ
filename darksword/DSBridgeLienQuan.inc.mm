@@ -386,6 +386,7 @@ typedef struct {
     int32_t beanAmount;
     int32_t deltaTime;
     int32_t maxDeltaTime;
+    int32_t addBeanLimit;
 } DSLQSkillBeanState;
 
 typedef struct {
@@ -846,7 +847,12 @@ static uint64_t ds_lq_resolve_skill_bean_state_addr(uint64_t slot) {
     }
     (void)ds_lq_read(cfg + kDSLienQuanResSkillBeanUpperGrowthOffset,
                      &upperGrowth, sizeof(upperGrowth));
-    if (upperLimit <= 1 && upperGrowth == 0) return 0;
+    DSLQSkillBeanState st = {};
+    (void)ds_lq_read(bean + kDSLienQuanSkillBeanStateOffset, &st, sizeof(st));
+    if (upperLimit <= 1 && upperGrowth == 0 && st.addBeanLimit <= 0 &&
+        st.maxDeltaTime <= 0) {
+        return 0;
+    }
     return bean + kDSLienQuanSkillBeanStateOffset;
 }
 
@@ -2355,86 +2361,89 @@ static bool ds_lq_read_enemy_active_equip(uint64_t actor,
     }
     if (!ds_lq_valid(actor)) return false;
 
-    uint64_t equipComp = ds_lq_read_ptr(
-        actor + kDSLienQuanActorRootEquipComponentOffset);
-    if (!ds_lq_valid(equipComp)) return false;
-
-    uint64_t equipsArray = ds_lq_read_ptr(
-        equipComp + kDSLienQuanLEquipInfosOffset);
-    int32_t equipCount = 0;
-    uint64_t arrayLen = 0;
-    if (!ds_lq_valid(equipsArray) ||
-        !ds_lq_read(equipComp + kDSLienQuanLEquipCountOffset,
-                    &equipCount, sizeof(equipCount)) ||
-        !ds_lq_read(equipsArray + kDSLienQuanManagedArrayLengthOffset,
-                    &arrayLen, sizeof(arrayLen)) ||
-        equipCount <= 0 || equipCount > 64 || arrayLen > 64) {
-        return true; // valid empty inventory
-    }
-    int32_t limit = MIN(MIN(equipCount, (int32_t)arrayLen), 6);
-    uint8_t rawEquips[6 * 0x0C] = {};
-    if (limit <= 0 ||
-        !ds_lq_read(equipsArray + kDSLienQuanManagedArrayDataOffset,
-                    rawEquips, (size_t)limit * 0x0C)) {
-        return false;
-    }
-    uint16_t equipIds[6] = {};
-    for (int32_t i = 0; i < limit; i++) {
-        memcpy(&equipIds[i], rawEquips + (size_t)i * 0x0C, sizeof(uint16_t));
-    }
-
     uint16_t chosenEquipId = 0;
     int32_t chosenSlotType = -1;
 
-    // 1. Check LEquipComponent.m_EnabledActiveSkillEquipIndexInGridMap
-    //    (Dictionary<SkillSlotType, int>).
-    uint64_t activeMap = ds_lq_read_ptr(
-        equipComp + kDSLienQuanLEquipEnabledActiveMapOffset);
-    if (ds_lq_valid(activeMap)) {
-        uint64_t entriesArr = ds_lq_read_ptr(activeMap + 0x18ULL);
-        int32_t mapCount = 0;
-        uint64_t entriesLen = 0;
-        if (ds_lq_valid(entriesArr) &&
-            ds_lq_read(activeMap + 0x20ULL, &mapCount, sizeof(mapCount)) &&
-            ds_lq_read(entriesArr + kDSLienQuanManagedArrayLengthOffset,
-                       &entriesLen, sizeof(entriesLen)) &&
-            mapCount > 0 && mapCount <= 16 && entriesLen <= 32) {
-            int32_t entryLimit = MIN(MIN(mapCount, (int32_t)entriesLen), 8);
-            struct {
-                int32_t hashCode;
-                int32_t next;
-                int32_t key;
-                int32_t value;
-            } mapEntries[8] = {};
-            if (ds_lq_read(entriesArr + kDSLienQuanManagedArrayDataOffset,
-                           mapEntries,
-                           (size_t)entryLimit * sizeof(mapEntries[0]))) {
-                for (int32_t e = 0; e < entryLimit; e++) {
-                    if (mapEntries[e].hashCode < 0) continue;
-                    int32_t slotType = mapEntries[e].key;
-                    int32_t gridIdx = mapEntries[e].value;
-                    if (slotType < 6 || slotType > 15) continue;
-                    if (gridIdx < 0 || gridIdx >= limit) continue;
-                    uint16_t eid = equipIds[gridIdx];
-                    if (eid == 0) continue;
-                    if (chosenEquipId == 0 ||
-                        (!ds_lq_is_known_active_equip(chosenEquipId) &&
-                         ds_lq_is_known_active_equip(eid))) {
-                        chosenEquipId = eid;
-                        chosenSlotType = slotType;
+    uint64_t equipComp = ds_lq_read_ptr(
+        actor + kDSLienQuanActorRootEquipComponentOffset);
+    if (ds_lq_valid(equipComp)) {
+        uint64_t equipsArray = ds_lq_read_ptr(
+            equipComp + kDSLienQuanLEquipInfosOffset);
+        int32_t equipCount = 0;
+        uint64_t arrayLen = 0;
+        if (ds_lq_valid(equipsArray) &&
+            ds_lq_read(equipComp + kDSLienQuanLEquipCountOffset,
+                       &equipCount, sizeof(equipCount)) &&
+            ds_lq_read(equipsArray + kDSLienQuanManagedArrayLengthOffset,
+                       &arrayLen, sizeof(arrayLen)) &&
+            equipCount > 0 && equipCount <= 64 && arrayLen <= 64) {
+            int32_t limit = MIN(MIN(equipCount, (int32_t)arrayLen), 6);
+            uint8_t rawEquips[6 * 0x0C] = {};
+            if (limit > 0 &&
+                ds_lq_read(equipsArray + kDSLienQuanManagedArrayDataOffset,
+                           rawEquips, (size_t)limit * 0x0C)) {
+                uint16_t equipIds[6] = {};
+                for (int32_t i = 0; i < limit; i++) {
+                    memcpy(&equipIds[i], rawEquips + (size_t)i * 0x0C,
+                           sizeof(uint16_t));
+                }
+
+                // 1. Check LEquipComponent.m_EnabledActiveSkillEquipIndexInGridMap
+                //    (Dictionary<SkillSlotType, int>).
+                uint64_t activeMap = ds_lq_read_ptr(
+                    equipComp + kDSLienQuanLEquipEnabledActiveMapOffset);
+                if (ds_lq_valid(activeMap)) {
+                    uint64_t entriesArr = ds_lq_read_ptr(activeMap + 0x18ULL);
+                    int32_t mapCount = 0;
+                    uint64_t entriesLen = 0;
+                    if (ds_lq_valid(entriesArr) &&
+                        ds_lq_read(activeMap + 0x20ULL, &mapCount,
+                                   sizeof(mapCount)) &&
+                        ds_lq_read(entriesArr +
+                                       kDSLienQuanManagedArrayLengthOffset,
+                                   &entriesLen, sizeof(entriesLen)) &&
+                        mapCount > 0 && mapCount <= 16 && entriesLen <= 32) {
+                        int32_t entryLimit =
+                            MIN(MIN(mapCount, (int32_t)entriesLen), 8);
+                        struct {
+                            int32_t hashCode;
+                            int32_t next;
+                            int32_t key;
+                            int32_t value;
+                        } mapEntries[8] = {};
+                        if (ds_lq_read(
+                                entriesArr + kDSLienQuanManagedArrayDataOffset,
+                                mapEntries,
+                                (size_t)entryLimit * sizeof(mapEntries[0]))) {
+                            for (int32_t e = 0; e < entryLimit; e++) {
+                                if (mapEntries[e].hashCode < 0) continue;
+                                int32_t slotType = mapEntries[e].key;
+                                int32_t gridIdx = mapEntries[e].value;
+                                if (slotType < 6 || slotType > 15) continue;
+                                if (gridIdx < 0 || gridIdx >= limit) continue;
+                                uint16_t eid = equipIds[gridIdx];
+                                if (eid == 0) continue;
+                                if (chosenEquipId == 0 ||
+                                    (!ds_lq_is_known_active_equip(chosenEquipId) &&
+                                     ds_lq_is_known_active_equip(eid))) {
+                                    chosenEquipId = eid;
+                                    chosenSlotType = slotType;
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
-    }
 
-    // 2. Fallback: scan inventory directly for known active items.
-    if (chosenEquipId == 0) {
-        for (int32_t i = 0; i < limit; i++) {
-            if (ds_lq_is_known_active_equip(equipIds[i])) {
-                chosenEquipId = equipIds[i];
-                chosenSlotType = 7; // SLOT_SKILL_7
-                break;
+                // 2. Fallback: scan inventory directly for known active items.
+                if (chosenEquipId == 0) {
+                    for (int32_t i = 0; i < limit; i++) {
+                        if (ds_lq_is_known_active_equip(equipIds[i])) {
+                            chosenEquipId = equipIds[i];
+                            chosenSlotType = 7; // SLOT_SKILL_7
+                            break;
+                        }
+                    }
+                }
             }
         }
     }
@@ -4826,6 +4835,14 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                     bean.beanAmount >= 0 && bean.beanAmount <= 20) {
                     out[i].skillHasBean[k] = true;
                     out[i].skillBeanCount[k] = bean.beanAmount;
+                    if (bean.deltaTime > 0 && bean.maxDeltaTime > 0 &&
+                        bean.deltaTime <= bean.maxDeltaTime) {
+                        out[i].skillBeanProgress[k] = fminf(
+                            fmaxf(1.0f - (float)bean.deltaTime /
+                                             (float)bean.maxDeltaTime,
+                                  0.0f),
+                            1.0f);
+                    }
                     if (bean.beanAmount == 0 && out[i].skillCooldown[k] <= 0 &&
                         bean.deltaTime > 0 && bean.deltaTime < 300000) {
                         out[i].skillCooldown[k] = (bean.deltaTime + 999) / 1000;
@@ -4857,6 +4874,14 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                     sbean.beanAmount >= 0 && sbean.beanAmount <= 20) {
                     out[i].summonerHasBean[k] = true;
                     out[i].summonerBeanCount[k] = sbean.beanAmount;
+                    if (sbean.deltaTime > 0 && sbean.maxDeltaTime > 0 &&
+                        sbean.deltaTime <= sbean.maxDeltaTime) {
+                        out[i].summonerBeanProgress[k] = fminf(
+                            fmaxf(1.0f - (float)sbean.deltaTime /
+                                             (float)sbean.maxDeltaTime,
+                                  0.0f),
+                            1.0f);
+                    }
                     if (sbean.beanAmount == 0 &&
                         out[i].summonerCooldown[k] <= 0 &&
                         sbean.deltaTime > 0 && sbean.deltaTime < 300000) {
@@ -4887,6 +4912,14 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                 eqBean.beanAmount >= 0 && eqBean.beanAmount <= 20) {
                 out[i].activeEquipHasBean = true;
                 out[i].activeEquipBeanCount = eqBean.beanAmount;
+                if (eqBean.deltaTime > 0 && eqBean.maxDeltaTime > 0 &&
+                    eqBean.deltaTime <= eqBean.maxDeltaTime) {
+                    out[i].activeEquipBeanProgress = fminf(
+                        fmaxf(1.0f - (float)eqBean.deltaTime /
+                                         (float)eqBean.maxDeltaTime,
+                              0.0f),
+                        1.0f);
+                }
                 if (eqBean.beanAmount == 0 &&
                     out[i].activeEquipCooldown <= 0 &&
                     eqBean.deltaTime > 0 && eqBean.deltaTime < 300000) {
