@@ -894,6 +894,9 @@ typedef struct {
     uint8_t summonerType[2];
     int32_t summonerCooldown[2];
     bool summonerValid[2];
+    uint16_t activeEquipId;
+    int32_t activeEquipCooldown;
+    bool activeEquipCooldownValid;
     bool minimapValid;
     float minimapCenterXPx;
     float minimapCenterYPx;

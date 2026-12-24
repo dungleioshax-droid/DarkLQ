@@ -63,6 +63,11 @@ static const uint64_t kDSLienQuanActorRootForwardOffset = 0xECULL;
 static const uint64_t kDSLienQuanActorRootControlOffset = 0x308ULL;
 static const uint64_t kDSLienQuanActorRootValueComponentOffset = 0x338ULL;
 static const uint64_t kDSLienQuanActorRootSkillControlOffset = 0x328ULL;
+// dump.cs: LActorRoot.EquipComponent @ 0x348.
+static const uint64_t kDSLienQuanActorRootEquipComponentOffset = 0x348ULL;
+static const uint64_t kDSLienQuanLEquipInfosOffset = 0x48ULL;
+static const uint64_t kDSLienQuanLEquipCountOffset = 0x50ULL;
+static const uint64_t kDSLienQuanLEquipEnabledActiveMapOffset = 0x90ULL;
 static const uint64_t kDSLienQuanActorRootGameObjectOffset = 0x410ULL;
 static const uint64_t kDSLienQuanActorRootRecycledOffset = 0x420ULL;
 static const uint64_t kDSLienQuanEngineGameObjectDestroyedOffset = 0x5DULL;
@@ -384,6 +389,9 @@ typedef struct {
     DSLQPinnedSpan summonerCooldown[2];
     uint32_t summonerSkillId[2];
     uint8_t summonerType[2];
+    // Active equipment (Arctic Orb, Rock Shield, Bow of Slaughter, Support items).
+    DSLQPinnedSpan activeEquipCooldown;
+    uint16_t activeEquipId;
 } DSLQEnemyReadSource;
 
 typedef struct {
@@ -527,6 +535,7 @@ static void ds_lq_release_enemy_pins(const DSLQEnemyReadSource &enemy) {
         ds_lq_unpin_span(enemy.skillCooldown[k]);
     ds_lq_unpin_span(enemy.summonerCooldown[0]);
     ds_lq_unpin_span(enemy.summonerCooldown[1]);
+    ds_lq_unpin_span(enemy.activeEquipCooldown);
 }
 
 static void ds_lq_release_monster_pins(
@@ -2275,6 +2284,216 @@ static void ds_lq_refresh_minimap_geometry(CFAbsoluteTime now) {
         g_dslqLiveSource.minimap = geometry;
     }
     os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+}
+
+static CFAbsoluteTime g_dslqNextActiveEquipRefresh = 0;
+
+static bool ds_lq_is_known_active_equip(uint16_t equipId) {
+    if (equipId == 1242 || // Quả Cầu Băng Sương (Arctic Orb)
+        equipId == 1149 || // Thương Khung Kiếm
+        equipId == 1340 || // Thuẫn Nham Thạch (Rock Shield)
+        equipId == 1145 || // Cung Tà Ma (Bow of Slaughter)
+        equipId == 1148) { // Xạ Nhật Cung
+        return true;
+    }
+    // Trang bị Trợ Thủ (Đại Địa 1621x, Thanh Thủy 1622x, Liệt Hỏa 1623x, ...)
+    if (equipId >= 16200 && equipId <= 16299) {
+        uint16_t last = equipId % 10;
+        return last >= 1 && last <= 5;
+    }
+    return false;
+}
+
+static bool ds_lq_read_enemy_active_equip(uint64_t actor,
+                                          uint16_t *equipIdOut,
+                                          uint64_t *cooldownAddrOut) {
+    if (equipIdOut) *equipIdOut = 0;
+    if (cooldownAddrOut) *cooldownAddrOut = 0;
+    if (!ds_lq_valid(actor)) return false;
+
+    uint64_t equipComp = ds_lq_read_ptr(
+        actor + kDSLienQuanActorRootEquipComponentOffset);
+    if (!ds_lq_valid(equipComp)) return false;
+
+    uint64_t equipsArray = ds_lq_read_ptr(
+        equipComp + kDSLienQuanLEquipInfosOffset);
+    int32_t equipCount = 0;
+    uint64_t arrayLen = 0;
+    if (!ds_lq_valid(equipsArray) ||
+        !ds_lq_read(equipComp + kDSLienQuanLEquipCountOffset,
+                    &equipCount, sizeof(equipCount)) ||
+        !ds_lq_read(equipsArray + kDSLienQuanManagedArrayLengthOffset,
+                    &arrayLen, sizeof(arrayLen)) ||
+        equipCount <= 0 || equipCount > 64 || arrayLen > 64) {
+        return true; // valid empty inventory
+    }
+    int32_t limit = MIN(MIN(equipCount, (int32_t)arrayLen), 6);
+    uint8_t rawEquips[6 * 0x0C] = {};
+    if (limit <= 0 ||
+        !ds_lq_read(equipsArray + kDSLienQuanManagedArrayDataOffset,
+                    rawEquips, (size_t)limit * 0x0C)) {
+        return false;
+    }
+    uint16_t equipIds[6] = {};
+    for (int32_t i = 0; i < limit; i++) {
+        memcpy(&equipIds[i], rawEquips + (size_t)i * 0x0C, sizeof(uint16_t));
+    }
+
+    uint16_t chosenEquipId = 0;
+    int32_t chosenSlotType = -1;
+
+    // 1. Check LEquipComponent.m_EnabledActiveSkillEquipIndexInGridMap
+    //    (Dictionary<SkillSlotType, int>).
+    uint64_t activeMap = ds_lq_read_ptr(
+        equipComp + kDSLienQuanLEquipEnabledActiveMapOffset);
+    if (ds_lq_valid(activeMap)) {
+        uint64_t entriesArr = ds_lq_read_ptr(activeMap + 0x18ULL);
+        int32_t mapCount = 0;
+        uint64_t entriesLen = 0;
+        if (ds_lq_valid(entriesArr) &&
+            ds_lq_read(activeMap + 0x20ULL, &mapCount, sizeof(mapCount)) &&
+            ds_lq_read(entriesArr + kDSLienQuanManagedArrayLengthOffset,
+                       &entriesLen, sizeof(entriesLen)) &&
+            mapCount > 0 && mapCount <= 16 && entriesLen <= 32) {
+            int32_t entryLimit = MIN(MIN(mapCount, (int32_t)entriesLen), 8);
+            struct {
+                int32_t hashCode;
+                int32_t next;
+                int32_t key;
+                int32_t value;
+            } mapEntries[8] = {};
+            if (ds_lq_read(entriesArr + kDSLienQuanManagedArrayDataOffset,
+                           mapEntries,
+                           (size_t)entryLimit * sizeof(mapEntries[0]))) {
+                for (int32_t e = 0; e < entryLimit; e++) {
+                    if (mapEntries[e].hashCode < 0) continue;
+                    int32_t slotType = mapEntries[e].key;
+                    int32_t gridIdx = mapEntries[e].value;
+                    if (slotType < 6 || slotType > 15) continue;
+                    if (gridIdx < 0 || gridIdx >= limit) continue;
+                    uint16_t eid = equipIds[gridIdx];
+                    if (eid == 0) continue;
+                    if (chosenEquipId == 0 ||
+                        (!ds_lq_is_known_active_equip(chosenEquipId) &&
+                         ds_lq_is_known_active_equip(eid))) {
+                        chosenEquipId = eid;
+                        chosenSlotType = slotType;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback: scan inventory directly for known active items.
+    if (chosenEquipId == 0) {
+        for (int32_t i = 0; i < limit; i++) {
+            if (ds_lq_is_known_active_equip(equipIds[i])) {
+                chosenEquipId = equipIds[i];
+                chosenSlotType = 7; // SLOT_SKILL_7
+                break;
+            }
+        }
+    }
+
+    if (equipIdOut) *equipIdOut = chosenEquipId;
+    if (chosenEquipId == 0 || chosenSlotType < 0 || !cooldownAddrOut) {
+        return true;
+    }
+
+    // Resolve the SkillSlot address for chosenSlotType to pin its cooldown.
+    uint64_t skillControl = ds_lq_read_ptr(
+        actor + kDSLienQuanActorRootSkillControlOffset);
+    uint64_t slotArray = ds_lq_valid(skillControl)
+        ? ds_lq_read_ptr(skillControl + kDSLienQuanSkillSlotArrayOffset) : 0;
+    if (!ds_lq_valid(slotArray)) return true;
+    struct {
+        uint64_t count;
+        uint64_t slots[kDSLienQuanSkillSlotCount];
+    } snap = {};
+    if (!ds_lq_read(slotArray + kDSLienQuanManagedArrayLengthOffset,
+                    &snap, sizeof(snap))) {
+        return true;
+    }
+    size_t slotCount = (size_t)MIN(snap.count,
+                                   (uint64_t)kDSLienQuanSkillSlotCount);
+    for (size_t j = 0; j < slotCount; j++) {
+        uint64_t slot = snap.slots[j];
+        if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
+        int32_t st = -1;
+        if (ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset, &st, sizeof(st)) &&
+            st == chosenSlotType) {
+            *cooldownAddrOut = slot + kDSLienQuanSkillSlotCooldownOffset;
+            break;
+        }
+    }
+    return true;
+}
+
+static void ds_lq_refresh_enemy_active_equips(CFAbsoluteTime now) {
+    if (now < g_dslqNextActiveEquipRefresh) return;
+    g_dslqNextActiveEquipRefresh = now + 0.50;
+
+    uint64_t mapperEpoch = ds_debug_shmem_epoch();
+    uint64_t actors[kDSLQMaxEnemies] = {};
+    uint64_t existingCdAddrs[kDSLQMaxEnemies] = {};
+    uint16_t existingIds[kDSLQMaxEnemies] = {};
+    int enemyCount = 0;
+    uint64_t matchEpoch = 0;
+
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    if (g_dslqLiveSource.ready &&
+        g_dslqLiveSource.pid == (pid_t)g_dslqPid &&
+        g_dslqLiveSource.vmMap == g_dslqVmMap &&
+        g_dslqLiveSource.mapperEpoch == mapperEpoch &&
+        g_dslqLiveSource.matchEpoch == g_dslqMatchEpoch) {
+        enemyCount = MIN(MAX(g_dslqLiveSource.enemyCount, 0), kDSLQMaxEnemies);
+        matchEpoch = g_dslqLiveSource.matchEpoch;
+        for (int i = 0; i < enemyCount; i++) {
+            actors[i] = g_dslqLiveSource.enemies[i].actor;
+            existingIds[i] = g_dslqLiveSource.enemies[i].activeEquipId;
+            existingCdAddrs[i] =
+                g_dslqLiveSource.enemies[i].activeEquipCooldown.remoteAddress;
+        }
+    }
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+    if (enemyCount <= 0) return;
+
+    for (int i = 0; i < enemyCount; i++) {
+        uint16_t equipId = 0;
+        uint64_t cdAddr = 0;
+        if (!ds_lq_read_enemy_active_equip(actors[i], &equipId, &cdAddr)) {
+            continue;
+        }
+        bool idChanged = (equipId != existingIds[i]);
+        bool addrChanged = (cdAddr != existingCdAddrs[i]);
+        if (!idChanged && !addrChanged) continue;
+
+        DSLQPinnedSpan newSpan = {};
+        if (cdAddr != 0) {
+            (void)ds_lq_pin_span(cdAddr, sizeof(DSLQLQCrypticInt32), &newSpan);
+        }
+        DSLQPinnedSpan oldSpan = {};
+        bool installed = false;
+        os_unfair_lock_lock(&g_dslqLiveSourceLock);
+        if (g_dslqLiveSource.ready &&
+            g_dslqLiveSource.matchEpoch == matchEpoch &&
+            g_dslqLiveSource.mapperEpoch == mapperEpoch &&
+            i < g_dslqLiveSource.enemyCount &&
+            g_dslqLiveSource.enemies[i].actor == actors[i]) {
+            g_dslqLiveSource.enemies[i].activeEquipId = equipId;
+            if (addrChanged) {
+                oldSpan = g_dslqLiveSource.enemies[i].activeEquipCooldown;
+                g_dslqLiveSource.enemies[i].activeEquipCooldown = newSpan;
+            }
+            installed = true;
+        }
+        os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+        if (installed && addrChanged) {
+            ds_lq_unpin_span(oldSpan);
+        } else if (!installed || !addrChanged) {
+            ds_lq_unpin_span(newSpan);
+        }
+    }
 }
 
 static bool ds_lq_minimap_point(const DSLQMinimapGeometry &map,
@@ -4517,6 +4736,19 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                     out[i].summonerCooldown[k] = (milliseconds + 999) / 1000;
                 }
             }
+            out[i].activeEquipId = source.enemies[i].activeEquipId;
+            DSLQLQCrypticInt32 rawEquipCd = {};
+            out[i].activeEquipCooldownValid =
+                out[i].activeEquipId != 0 &&
+                source.enemies[i].activeEquipCooldown.localFirst &&
+                ds_lq_copy_pinned_span(
+                    source.enemies[i].activeEquipCooldown, &rawEquipCd,
+                    sizeof(rawEquipCd));
+            if (out[i].activeEquipCooldownValid) {
+                int32_t milliseconds = MAX(
+                    ds_lq_cryptic_int32_value(rawEquipCd), 0);
+                out[i].activeEquipCooldown = (milliseconds + 999) / 1000;
+            }
             int32_t behavior = 0;
             bool behaviorValid = source.enemies[i].behavior.localFirst &&
                 ds_lq_copy_pinned_span(source.enemies[i].behavior, &behavior,
@@ -5432,6 +5664,7 @@ static void ds_lq_tick(void) {
     }
 
     ds_lq_refresh_minimap_geometry(now);
+    ds_lq_refresh_enemy_active_equips(now);
     ds_lq_refresh_monsters(now, manager, battle, hostCamp);
     uint64_t autoSmiteFramework = framework
         ? framework : g_dslqCachedFramework;

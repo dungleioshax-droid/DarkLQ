@@ -78,7 +78,8 @@ def main():
     artifacts = api_get(f"{base}/actions/runs/{run_id}/artifacts?per_page=100", token)["artifacts"]
     ipa_artifacts = [
         a for a in artifacts
-        if a["name"].startswith("DarkPubg_") and "symbols" not in a["name"]
+        if (a["name"].startswith("DarkLQ_") or a["name"].startswith("DarkPubg_"))
+        and "symbols" not in a["name"]
     ]
     if not ipa_artifacts:
         raise SystemExit(f"No IPA artifact found in run {run_id}.")

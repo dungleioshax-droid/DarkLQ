@@ -1268,6 +1268,10 @@ static CATextLayer *g_hostedLQSummonerCodeLabels[5][2] = {};
 static CALayer *g_hostedLQSkillIcons[5][3] = {};
 static CALayer *g_hostedLQSkillDimOverlays[5][3] = {};
 static CATextLayer *g_hostedLQSkillLabels[5][3] = {};
+static CALayer *g_hostedLQActiveEquipIcons[5] = {};
+static CALayer *g_hostedLQActiveEquipDimOverlays[5] = {};
+static CATextLayer *g_hostedLQActiveEquipLabels[5] = {};
+static uint16_t g_hostedLQActiveEquipRenderedIds[5] = {};
 static CAShapeLayer *g_hostedLQUltimateDiamonds[5] = {};
 static CATextLayer *g_hostedLQUltimateLabels[5] = {};
 static CATextLayer *g_hostedLQTalentLabels[5] = {};
@@ -1867,6 +1871,214 @@ static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation) {
 
 #pragma mark - AOV icon render
 
+static UIImage *DSLQActiveEquipIconForIdCached(uint16_t equipId) {
+    if (equipId == 0) return nil;
+    static NSMutableDictionary<NSNumber *, UIImage *> *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [NSMutableDictionary dictionary];
+    });
+    // Normalize support item variants (1621x/1622x/1623x -> 16201..16205)
+    uint16_t keyId = equipId;
+    if (equipId >= 16200 && equipId <= 16299) {
+        uint16_t last = equipId % 10;
+        if (last >= 1 && last <= 5) keyId = (uint16_t)(16200 + last);
+    }
+    NSNumber *key = @(keyId);
+    UIImage *cached = cache[key];
+    if (cached) return cached;
+
+    UIColor *bgTop = [UIColor colorWithRed:0.25 green:0.22 blue:0.12 alpha:1.0];
+    UIColor *bgBot = [UIColor colorWithRed:0.10 green:0.09 blue:0.06 alpha:1.0];
+    UIColor *accent = [UIColor colorWithRed:1.00 green:0.84 blue:0.32 alpha:1.0];
+    NSString *badge = @"TB";
+    int glyphKind = 0; // 0=star, 1=ice, 2=sword, 3=shield, 4=bow, 5=eye, 6=bolt, 7=cleanse, 8=cross
+
+    switch (keyId) {
+        case 1242: // Quả Cầu Băng Sương
+            bgTop = [UIColor colorWithRed:0.16 green:0.62 blue:0.95 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.04 green:0.20 blue:0.45 alpha:1.0];
+            accent = [UIColor colorWithRed:0.85 green:0.97 blue:1.00 alpha:1.0];
+            badge = @"BS";
+            glyphKind = 1;
+            break;
+        case 1149: // Thương Khung Kiếm
+            bgTop = [UIColor colorWithRed:0.20 green:0.34 blue:0.78 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.08 green:0.12 blue:0.32 alpha:1.0];
+            accent = [UIColor colorWithRed:1.00 green:0.86 blue:0.35 alpha:1.0];
+            badge = @"TK";
+            glyphKind = 2;
+            break;
+        case 1340: // Thuẫn Nham Thạch
+            bgTop = [UIColor colorWithRed:0.82 green:0.42 blue:0.10 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.35 green:0.14 blue:0.04 alpha:1.0];
+            accent = [UIColor colorWithRed:1.00 green:0.82 blue:0.45 alpha:1.0];
+            badge = @"NT";
+            glyphKind = 3;
+            break;
+        case 1145: // Cung Tà Ma
+            bgTop = [UIColor colorWithRed:0.78 green:0.12 blue:0.24 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.28 green:0.03 blue:0.09 alpha:1.0];
+            accent = [UIColor colorWithRed:1.00 green:0.72 blue:0.78 alpha:1.0];
+            badge = @"TM";
+            glyphKind = 4;
+            break;
+        case 1148: // Xạ Nhật Cung
+            bgTop = [UIColor colorWithRed:0.86 green:0.62 blue:0.12 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.36 green:0.22 blue:0.04 alpha:1.0];
+            accent = [UIColor colorWithRed:1.00 green:0.95 blue:0.65 alpha:1.0];
+            badge = @"XN";
+            glyphKind = 4;
+            break;
+        case 16201: // Trợ thủ - Thần Khiên
+            bgTop = [UIColor colorWithRed:0.10 green:0.60 blue:0.58 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.03 green:0.24 blue:0.26 alpha:1.0];
+            accent = [UIColor colorWithRed:0.72 green:1.00 blue:0.96 alpha:1.0];
+            badge = @"KH";
+            glyphKind = 3;
+            break;
+        case 16202: // Trợ thủ - Ma Nhãn (Mắt)
+            bgTop = [UIColor colorWithRed:0.55 green:0.20 blue:0.78 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.20 green:0.06 blue:0.34 alpha:1.0];
+            accent = [UIColor colorWithRed:0.95 green:0.80 blue:1.00 alpha:1.0];
+            badge = @"MT";
+            glyphKind = 5;
+            break;
+        case 16203: // Trợ thủ - Thần Tốc
+            bgTop = [UIColor colorWithRed:0.10 green:0.56 blue:0.86 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.04 green:0.20 blue:0.40 alpha:1.0];
+            accent = [UIColor colorWithRed:0.78 green:0.96 blue:1.00 alpha:1.0];
+            badge = @"TC";
+            glyphKind = 6;
+            break;
+        case 16204: // Trợ thủ - Mở Trói (Giải)
+            bgTop = [UIColor colorWithRed:0.85 green:0.66 blue:0.14 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.36 green:0.24 blue:0.04 alpha:1.0];
+            accent = [UIColor colorWithRed:1.00 green:0.98 blue:0.82 alpha:1.0];
+            badge = @"GI";
+            glyphKind = 7;
+            break;
+        case 16205: // Trợ thủ - Hồi Huyết
+            bgTop = [UIColor colorWithRed:0.14 green:0.68 blue:0.30 alpha:1.0];
+            bgBot = [UIColor colorWithRed:0.04 green:0.28 blue:0.12 alpha:1.0];
+            accent = [UIColor colorWithRed:0.82 green:1.00 blue:0.86 alpha:1.0];
+            badge = @"HH";
+            glyphKind = 8;
+            break;
+        default:
+            break;
+    }
+
+    const CGFloat dim = 54.0;
+    UIGraphicsImageRendererFormat *fmt =
+        [UIGraphicsImageRendererFormat preferredFormat];
+    fmt.scale = 1.0;
+    fmt.opaque = NO;
+    UIGraphicsImageRenderer *renderer =
+        [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(dim, dim)
+                                               format:fmt];
+    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGContextRef c = ctx.CGContext;
+        CGRect rect = CGRectMake(0, 0, dim, dim);
+        CGContextAddEllipseInRect(c, rect);
+        CGContextClip(c);
+
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        NSArray *colors = @[(__bridge id)bgTop.CGColor, (__bridge id)bgBot.CGColor];
+        CGFloat locs[2] = {0.0, 1.0};
+        CGGradientRef grad = CGGradientCreateWithColors(
+            cs, (__bridge CFArrayRef)colors, locs);
+        CGContextDrawLinearGradient(
+            c, grad, CGPointMake(dim * 0.5, 0), CGPointMake(dim * 0.5, dim), 0);
+        CGGradientRelease(grad);
+        CGColorSpaceRelease(cs);
+
+        CGContextSetStrokeColorWithColor(c, accent.CGColor);
+        CGContextSetFillColorWithColor(c, accent.CGColor);
+        CGContextSetLineCap(c, kCGLineCapRound);
+        CGContextSetLineJoin(c, kCGLineJoinRound);
+        CGFloat cx = dim * 0.5, cy = dim * 0.5;
+
+        if (glyphKind == 1) { // Frost crystal (Băng Sương)
+            CGContextSetLineWidth(c, 3.4);
+            for (int a = 0; a < 3; a++) {
+                CGFloat ang = a * (CGFloat)M_PI / 3.0;
+                CGFloat dx = cos(ang) * 15.0, dy = sin(ang) * 15.0;
+                CGContextMoveToPoint(c, cx - dx, cy - dy);
+                CGContextAddLineToPoint(c, cx + dx, cy + dy);
+            }
+            CGContextStrokePath(c);
+            CGContextFillEllipseInRect(c, CGRectMake(cx - 4.5, cy - 4.5, 9.0, 9.0));
+        } else if (glyphKind == 2) { // Sword (Thương Khung Kiếm)
+            CGContextSetLineWidth(c, 4.0);
+            CGContextMoveToPoint(c, cx - 12, cy + 12);
+            CGContextAddLineToPoint(c, cx + 13, cy - 13);
+            CGContextMoveToPoint(c, cx - 10, cy + 2);
+            CGContextAddLineToPoint(c, cx - 2, cy + 10);
+            CGContextStrokePath(c);
+        } else if (glyphKind == 3) { // Shield (Thuẫn Nham Thạch / Thần Khiên)
+            CGContextSetLineWidth(c, 3.2);
+            CGContextMoveToPoint(c, cx, cy - 15);
+            CGContextAddLineToPoint(c, cx + 13, cy - 9);
+            CGContextAddLineToPoint(c, cx + 10, cy + 6);
+            CGContextAddLineToPoint(c, cx, cy + 16);
+            CGContextAddLineToPoint(c, cx - 10, cy + 6);
+            CGContextAddLineToPoint(c, cx - 13, cy - 9);
+            CGContextClosePath(c);
+            CGContextStrokePath(c);
+        } else if (glyphKind == 4) { // Bow (Cung Tà Ma / Xạ Nhật Cung)
+            CGContextSetLineWidth(c, 3.4);
+            CGContextAddArc(c, cx - 4, cy, 14, -M_PI * 0.42, M_PI * 0.42, 0);
+            CGContextStrokePath(c);
+            CGContextSetLineWidth(c, 2.2);
+            CGContextMoveToPoint(c, cx - 12, cy);
+            CGContextAddLineToPoint(c, cx + 14, cy);
+            CGContextStrokePath(c);
+        } else if (glyphKind == 5) { // Eye (Ma Nhãn)
+            CGContextSetLineWidth(c, 3.2);
+            CGContextMoveToPoint(c, cx - 16, cy);
+            CGContextAddQuadCurveToPoint(c, cx, cy - 14, cx + 16, cy);
+            CGContextAddQuadCurveToPoint(c, cx, cy + 14, cx - 16, cy);
+            CGContextStrokePath(c);
+            CGContextFillEllipseInRect(c, CGRectMake(cx - 5, cy - 5, 10, 10));
+        } else if (glyphKind == 6) { // Lightning bolt (Thần Tốc)
+            CGContextMoveToPoint(c, cx + 3, cy - 16);
+            CGContextAddLineToPoint(c, cx - 9, cy + 2);
+            CGContextAddLineToPoint(c, cx, cy + 2);
+            CGContextAddLineToPoint(c, cx - 3, cy + 16);
+            CGContextAddLineToPoint(c, cx + 9, cy - 2);
+            CGContextAddLineToPoint(c, cx, cy - 2);
+            CGContextClosePath(c);
+            CGContextFillPath(c);
+        } else if (glyphKind == 7) { // 4-point Cleanse burst (Mở Trói / Giải)
+            CGContextMoveToPoint(c, cx, cy - 16);
+            CGContextAddLineToPoint(c, cx + 4.5, cy - 4.5);
+            CGContextAddLineToPoint(c, cx + 16, cy);
+            CGContextAddLineToPoint(c, cx + 4.5, cy + 4.5);
+            CGContextAddLineToPoint(c, cx, cy + 16);
+            CGContextAddLineToPoint(c, cx - 4.5, cy + 4.5);
+            CGContextAddLineToPoint(c, cx - 16, cy);
+            CGContextAddLineToPoint(c, cx - 4.5, cy - 4.5);
+            CGContextClosePath(c);
+            CGContextFillPath(c);
+        } else if (glyphKind == 8) { // Healing cross (Hồi Huyết)
+            CGContextFillRect(c, CGRectMake(cx - 4, cy - 13, 8, 26));
+            CGContextFillRect(c, CGRectMake(cx - 13, cy - 4, 26, 8));
+        } else {
+            NSDictionary *a = @{
+                NSFontAttributeName: [UIFont boldSystemFontOfSize:20.0],
+                NSForegroundColorAttributeName: accent,
+            };
+            CGSize sz = [badge sizeWithAttributes:a];
+            [badge drawAtPoint:CGPointMake((dim - sz.width) * 0.5,
+                                           (dim - sz.height) * 0.5)
+                withAttributes:a];
+        }
+    }];
+    if (img) cache[key] = img;
+    return img;
+}
+
 static void ds_hosted_lq_hide_all(void) {
     g_hostedLQWasBigMapActive = NO;
     for (int i = 0; i < kDSLQMaxEnemies; i++) {
@@ -1905,6 +2117,12 @@ static void ds_hosted_lq_hide_all(void) {
             if (g_hostedLQSkillLabels[i][k])
                 g_hostedLQSkillLabels[i][k].hidden = YES;
         }
+        if (g_hostedLQActiveEquipIcons[i])
+            g_hostedLQActiveEquipIcons[i].hidden = YES;
+        if (g_hostedLQActiveEquipDimOverlays[i])
+            g_hostedLQActiveEquipDimOverlays[i].hidden = YES;
+        if (g_hostedLQActiveEquipLabels[i])
+            g_hostedLQActiveEquipLabels[i].hidden = YES;
         if (g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
         if (g_hostedLQUltimateLabels[i])
@@ -2330,6 +2548,58 @@ static void ds_hosted_apply_lq(void) {
             const CGFloat stackX = position.x + iconSize * 0.5 + 5.0;
             const CGFloat stackTopY =
                 position.y - (4.0 * skillSize + 3.0 * skillGap) * 0.5;
+            // Active equipment icon sits at the very TOP of the enemy skill stack.
+            {
+                CALayer *eqIcon = g_hostedLQActiveEquipIcons[slot];
+                CALayer *eqDim = g_hostedLQActiveEquipDimOverlays[slot];
+                CATextLayer *eqLabel = g_hostedLQActiveEquipLabels[slot];
+                if (eqIcon) {
+                    BOOL hasEquip = hero.activeEquipId != 0;
+                    if (hasEquip) {
+                        if (g_hostedLQActiveEquipRenderedIds[slot] !=
+                                hero.activeEquipId ||
+                            eqIcon.contents == nil) {
+                            UIImage *eqImg =
+                                DSLQActiveEquipIconForIdCached(hero.activeEquipId);
+                            eqIcon.contents = eqImg
+                                ? (__bridge id)eqImg.CGImage : nil;
+                            g_hostedLQActiveEquipRenderedIds[slot] =
+                                hero.activeEquipId;
+                        }
+                        CGFloat equipY = stackTopY - (skillSize + skillGap);
+                        eqIcon.frame = CGRectMake(stackX, equipY,
+                                                  skillSize, skillSize);
+                        eqIcon.cornerRadius = skillSize * 0.5;
+                        eqIcon.borderWidth = 1.0;
+                        eqIcon.borderColor =
+                            [UIColor colorWithRed:1.0 green:0.84 blue:0.32
+                                            alpha:0.95].CGColor;
+                        eqIcon.hidden = NO;
+                        BOOL cooling = hero.activeEquipCooldownValid &&
+                                       hero.activeEquipCooldown > 0;
+                        if (eqDim) {
+                            eqDim.frame = eqIcon.bounds;
+                            eqDim.hidden = !cooling;
+                        }
+                        if (eqLabel) {
+                            if (cooling) {
+                                NSString *cd = [NSString stringWithFormat:@"%d",
+                                                hero.activeEquipCooldown];
+                                if (![eqLabel.string isEqualToString:cd])
+                                    eqLabel.string = cd;
+                                eqLabel.frame = CGRectMake(
+                                    stackX, equipY + (skillSize - 13.0) * 0.5,
+                                    skillSize, 13.0);
+                            }
+                            eqLabel.hidden = !cooling;
+                        }
+                    } else {
+                        eqIcon.hidden = YES;
+                        if (eqDim) eqDim.hidden = YES;
+                        if (eqLabel) eqLabel.hidden = YES;
+                    }
+                }
+            }
             for (int k = 0; k < 3; k++) {
                 CALayer *sIcon = g_hostedLQSkillIcons[slot][k];
                 CALayer *sDim = g_hostedLQSkillDimOverlays[slot][k];
@@ -2447,6 +2717,12 @@ static void ds_hosted_apply_lq(void) {
                 if (g_hostedLQSkillLabels[slot][k])
                     g_hostedLQSkillLabels[slot][k].hidden = YES;
             }
+            if (g_hostedLQActiveEquipIcons[slot])
+                g_hostedLQActiveEquipIcons[slot].hidden = YES;
+            if (g_hostedLQActiveEquipDimOverlays[slot])
+                g_hostedLQActiveEquipDimOverlays[slot].hidden = YES;
+            if (g_hostedLQActiveEquipLabels[slot])
+                g_hostedLQActiveEquipLabels[slot].hidden = YES;
             for (int k = 0; k < 2; k++) {
                 if (g_hostedLQSummonerLabels[slot][k])
                     g_hostedLQSummonerLabels[slot][k].hidden = YES;
@@ -2528,6 +2804,12 @@ static void ds_hosted_apply_lq(void) {
             if (!touched[i] && g_hostedLQSkillLabels[i][k])
                 g_hostedLQSkillLabels[i][k].hidden = YES;
         }
+        if (!touched[i] && g_hostedLQActiveEquipIcons[i])
+            g_hostedLQActiveEquipIcons[i].hidden = YES;
+        if (!touched[i] && g_hostedLQActiveEquipDimOverlays[i])
+            g_hostedLQActiveEquipDimOverlays[i].hidden = YES;
+        if (!touched[i] && g_hostedLQActiveEquipLabels[i])
+            g_hostedLQActiveEquipLabels[i].hidden = YES;
         for (int k = 0; k < 2; k++) {
             if (!touched[i] && g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
@@ -2953,6 +3235,45 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 g_hostedLQSkillLabels[i][k] = sLabel;
             }
 
+            {
+                CALayer *eqIcon = [CALayer layer];
+                eqIcon.actions = noAnim;
+                eqIcon.contentsScale = scale;
+                eqIcon.cornerRadius = 9.0;
+                eqIcon.masksToBounds = YES;
+                eqIcon.borderWidth = 1.0;
+                eqIcon.borderColor =
+                    [UIColor colorWithRed:1.0 green:0.84 blue:0.32
+                                    alpha:0.95].CGColor;
+                eqIcon.backgroundColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                eqIcon.hidden = YES;
+                [g_hostedLayer addSublayer:eqIcon];
+                g_hostedLQActiveEquipIcons[i] = eqIcon;
+
+                CALayer *eqDim = [CALayer layer];
+                eqDim.actions = noAnim;
+                eqDim.contentsScale = scale;
+                eqDim.backgroundColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                eqDim.hidden = YES;
+                [eqIcon addSublayer:eqDim];
+                g_hostedLQActiveEquipDimOverlays[i] = eqDim;
+
+                CATextLayer *eqLabel = [CATextLayer layer];
+                eqLabel.actions = noAnim;
+                eqLabel.contentsScale = scale;
+                eqLabel.alignmentMode = kCAAlignmentCenter;
+                eqLabel.fontSize = 11.0;
+                eqLabel.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:11.0 weight:UIFontWeightBold];
+                eqLabel.foregroundColor = UIColor.whiteColor.CGColor;
+                eqLabel.hidden = YES;
+                [g_hostedLayer addSublayer:eqLabel];
+                g_hostedLQActiveEquipLabels[i] = eqLabel;
+                g_hostedLQActiveEquipRenderedIds[i] = 0;
+            }
+
             for (int k = 0; k < 2; k++) {
                 CALayer *icon = [CALayer layer];
                 icon.actions = noAnim;
@@ -3342,6 +3663,10 @@ static void ds_hosted_overlay_stop(void) {
                 g_hostedLQSkillDimOverlays[index][k] = nil;
                 g_hostedLQSkillLabels[index][k] = nil;
             }
+            g_hostedLQActiveEquipIcons[index] = nil;
+            g_hostedLQActiveEquipDimOverlays[index] = nil;
+            g_hostedLQActiveEquipLabels[index] = nil;
+            g_hostedLQActiveEquipRenderedIds[index] = 0;
             for (int k = 0; k < 2; k++) {
                 g_hostedLQSummonerLabels[index][k] = nil;
                 g_hostedLQSummonerIcons[index][k] = nil;
