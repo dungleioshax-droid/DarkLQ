@@ -2130,13 +2130,7 @@ static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out,
     bool bmValid = valuesValid &&
         isfinite(bmPos[0]) && isfinite(bmPos[1]) &&
         isfinite(bmSize[0]) && isfinite(bmSize[1]) &&
-        bmSize[0] > 0.0f && bmSize[1] > 0.0f &&
-        isfinite(worldUIFactorBig[0]) &&
-        isfinite(worldUIFactorBig[1]) &&
-        isfinite(worldUIFactorBig[2]) &&
-        isfinite(worldUIFactorBig[3]) &&
-        (fabsf(worldUIFactorBig[0]) + fabsf(worldUIFactorBig[1]) +
-         fabsf(worldUIFactorBig[2]) + fabsf(worldUIFactorBig[3])) > 1e-6f;
+        bmSize[0] > 0.0f && bmSize[1] > 0.0f;
     if (!ranges[4].success || curMapType < 0 || curMapType > 3) {
         curMapType = 1;
     }
@@ -2494,15 +2488,19 @@ static bool ds_lq_minimap_point(const DSLQMinimapGeometry &map,
     bool big = useBigMap && map.bmValid;
     float sizeX = big ? map.bmSize[0] : map.mmSize[0];
     float sizeY = big ? map.bmSize[1] : map.mmSize[1];
-    // Use the live matrix consumed by CBattleSystem.CvtWorld2UISM /
-    // CvtWorld2UIBM for every map. It already contains the current map's
-    // scale, rotation and camp orientation.
+    // Always project through the proven-exact small minimap matrix
+    // (CBattleSystem.CvtWorld2UISM), then scale by bmSize / mmSize when the
+    // expanded big map is open. This avoids any mismatch from bmScale.
     (void)team;
-    const float *factor = big ? map.worldUIFactorBig : map.worldUIFactorSmall;
+    const float *factor = map.worldUIFactorSmall;
     float exactU = x * factor[0] + z * factor[1];
     float exactV = x * factor[2] + z * factor[3];
     float dx = exactU * ratio;
     float dy = -exactV * ratio;
+    if (big && map.mmSize[0] > 1.0f && map.mmSize[1] > 1.0f) {
+        dx *= (map.bmSize[0] / map.mmSize[0]);
+        dy *= (map.bmSize[1] / map.mmSize[1]);
+    }
     *widthOut = sizeX;
     *heightOut = sizeY;
     *dxOut = dx;

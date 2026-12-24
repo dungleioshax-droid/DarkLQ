@@ -1491,34 +1491,20 @@ static DSHostedLQMinimapLayout ds_hosted_lq_bigmap_layout(
         layout.baseCenter.x = rawX;
     }
 
-    CGFloat centerY = overlayHeight * 0.5;
+    CGFloat centerY = layout.mapHeight * 0.5 + 1.0;
     if (isfinite(gameCenterY) && gameCenterY > 0.0) {
         CGFloat viewportY =
             (gameCenterY / gameScreenHeight - viewport[1]) / viewport[3];
         CGFloat rawY = (1.0 - viewportY) * overlayHeight;
+        // RefreshMinimapFinalPos projects bmUGUIRoot's lower pivot just like
+        // mmUGUIRoot. Only treat rawY as center/top-pivoted if subtracting
+        // halfH would place the map above the top of the screen.
         CGFloat halfH = layout.mapHeight * 0.5;
-        CGFloat candidates[3] = {
-            rawY - halfH, // bottom pivot (same as mmUGUIRoot)
-            rawY,         // center pivot
-            rawY + halfH  // top pivot
-        };
-        CGFloat bestY = rawY;
-        CGFloat bestScore = CGFLOAT_MAX;
-        BOOL foundInBounds = NO;
-        for (int k = 0; k < 3; k++) {
-            CGFloat cy = candidates[k];
-            if (!isfinite(cy)) continue;
-            BOOL inBounds = (cy - halfH >= -12.0) &&
-                            (cy + halfH <= overlayHeight + 12.0);
-            CGFloat distToMid = fabs(cy - overlayHeight * 0.5);
-            if (inBounds && (!foundInBounds || distToMid < bestScore)) {
-                foundInBounds = YES;
-                bestScore = distToMid;
-                bestY = cy;
-            }
-        }
-        if (foundInBounds) {
-            centerY = bestY;
+        CGFloat fromBottom = rawY - halfH;
+        if (isfinite(fromBottom) && fromBottom >= layout.mapHeight * 0.35) {
+            centerY = fromBottom;
+        } else if (isfinite(rawY) && rawY < layout.mapHeight * 0.35) {
+            centerY = rawY + halfH;
         } else if (isfinite(rawY) && rawY >= 0.0 && rawY <= overlayHeight) {
             centerY = rawY;
         }
