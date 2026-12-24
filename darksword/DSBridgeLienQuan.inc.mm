@@ -78,8 +78,17 @@ static const uint64_t kDSLienQuanEngineGameObjectTransformOffset = 0x50ULL;
 static const uint64_t kDSLienQuanEngineTransformPositionOffset = 0x2CULL;
 static const uint64_t kDSLienQuanCrypticHpOffset = 0x50ULL;
 static const uint64_t kDSLienQuanSkillSlotArrayOffset = 0x88ULL;
+static const uint64_t kDSLienQuanSkillSlotBeanOffset = 0x58ULL;
 static const uint64_t kDSLienQuanSkillSlotTypeOffset = 0x68ULL;
+static const uint64_t kDSLienQuanSkillSlotNotUseBeanOffset = 0xEAULL;
 static const uint64_t kDSLienQuanSkillSlotCooldownOffset = 0xFCULL;
+// dump.cs: NucleusDrive.Logic.SkillBean:
+//   _cfgData @ 0x18 (ResSkillBeanCfgInfo: dwUpperLimit @ 0x10, dwUpperLimitGrowth @ 0x1C)
+//   _beanAmount @ 0x28, _deltaTime @ 0x2C, _maxDeltaTime @ 0x30
+static const uint64_t kDSLienQuanSkillBeanCfgDataOffset = 0x18ULL;
+static const uint64_t kDSLienQuanSkillBeanStateOffset = 0x28ULL;
+static const uint64_t kDSLienQuanResSkillBeanUpperLimitOffset = 0x10ULL;
+static const uint64_t kDSLienQuanResSkillBeanUpperGrowthOffset = 0x1CULL;
 static const size_t kDSLienQuanSkillSlotCount = 16;
 // SkillSlot+0x88 is the inline NucleusDrive.Share.SkillStateData value.
 // currentSkillDamage is the first field in that struct.
@@ -374,6 +383,12 @@ typedef struct {
 } DSLQPinnedSpan;
 
 typedef struct {
+    int32_t beanAmount;
+    int32_t deltaTime;
+    int32_t maxDeltaTime;
+} DSLQSkillBeanState;
+
+typedef struct {
     uint64_t actor;
     uint32_t configId;
     uint32_t playerId;
@@ -384,14 +399,23 @@ typedef struct {
     DSLQPinnedSpan reviveTick;
     DSLQPinnedSpan sight;
     DSLQPinnedSpan skillCooldown[3];
+    DSLQPinnedSpan skillBean[3];
     // Summoner spells live in skill slots 4 and 5.
     DSLQPinnedSpan summonerCooldown[2];
+    DSLQPinnedSpan summonerBean[2];
     uint32_t summonerSkillId[2];
     uint8_t summonerType[2];
     // Active equipment (Arctic Orb, Rock Shield, Bow of Slaughter, Support items).
     DSLQPinnedSpan activeEquipCooldown;
+    DSLQPinnedSpan activeEquipBean;
     uint16_t activeEquipId;
 } DSLQEnemyReadSource;
+
+typedef struct {
+    int32_t beanAmount;
+    int32_t deltaTime;
+    int32_t maxDeltaTime;
+} DSLQSkillBeanState;
 
 typedef struct {
     uint64_t actor;
@@ -442,6 +466,12 @@ static DSLQLiveRenderSource g_dslqLiveSource = {};
 static os_unfair_lock g_dslqMonsterLock = OS_UNFAIR_LOCK_INIT;
 static DSLQMonsterReadSource g_dslqMonsterSource = {};
 static uint64_t g_dslqMonsterBattle = 0;
+typedef struct {
+    int32_t beanAmount;
+    int32_t deltaTime;
+    int32_t maxDeltaTime;
+} DSLQSkillBeanState;
+
 typedef struct {
     uint64_t actor;
     uint32_t configId;
@@ -530,11 +560,16 @@ static void ds_lq_release_enemy_pins(const DSLQEnemyReadSource &enemy) {
     ds_lq_unpin_span(enemy.behavior);
     ds_lq_unpin_span(enemy.reviveTick);
     ds_lq_unpin_span(enemy.sight);
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < 3; k++) {
         ds_lq_unpin_span(enemy.skillCooldown[k]);
+        ds_lq_unpin_span(enemy.skillBean[k]);
+    }
     ds_lq_unpin_span(enemy.summonerCooldown[0]);
     ds_lq_unpin_span(enemy.summonerCooldown[1]);
+    ds_lq_unpin_span(enemy.summonerBean[0]);
+    ds_lq_unpin_span(enemy.summonerBean[1]);
     ds_lq_unpin_span(enemy.activeEquipCooldown);
+    ds_lq_unpin_span(enemy.activeEquipBean);
 }
 
 static void ds_lq_release_monster_pins(
@@ -803,6 +838,30 @@ static bool ds_lq_pin_live_camera(uint64_t nativeCamera) {
     return installed;
 }
 
+static uint64_t ds_lq_resolve_skill_bean_state_addr(uint64_t slot) {
+    if (!ds_lq_valid(slot) || (slot & 0x7ULL)) return 0;
+    uint8_t notUseBean = 0;
+    if (ds_lq_read(slot + kDSLienQuanSkillSlotNotUseBeanOffset,
+                   &notUseBean, sizeof(notUseBean)) &&
+        notUseBean != 0) {
+        return 0;
+    }
+    uint64_t bean = ds_lq_read_ptr(slot + kDSLienQuanSkillSlotBeanOffset);
+    if (!ds_lq_valid(bean) || (bean & 0x7ULL)) return 0;
+    uint64_t cfg = ds_lq_read_ptr(bean + kDSLienQuanSkillBeanCfgDataOffset);
+    if (!ds_lq_valid(cfg) || (cfg & 0x7ULL)) return 0;
+    uint32_t upperLimit = 0;
+    uint32_t upperGrowth = 0;
+    if (!ds_lq_read(cfg + kDSLienQuanResSkillBeanUpperLimitOffset,
+                    &upperLimit, sizeof(upperLimit))) {
+        return 0;
+    }
+    (void)ds_lq_read(cfg + kDSLienQuanResSkillBeanUpperGrowthOffset,
+                     &upperGrowth, sizeof(upperGrowth));
+    if (upperLimit <= 1 && upperGrowth == 0) return 0;
+    return bean + kDSLienQuanSkillBeanStateOffset;
+}
+
 static bool ds_lq_publish_enemy_read_source(
     const uint64_t *actors, const DSLienQuanActorMeta *metas, int count,
     int hostCamp, uint64_t battle, const float viewport[4],
@@ -942,6 +1001,13 @@ static bool ds_lq_publish_enemy_read_source(
                     slot + kDSLienQuanSkillSlotCooldownOffset,
                     sizeof(DSLQLQCrypticInt32), &next[i].skillCooldown[idx]);
             }
+            if (!next[i].skillBean[idx].localFirst) {
+                uint64_t beanAddr = ds_lq_resolve_skill_bean_state_addr(slot);
+                if (beanAddr) {
+                    (void)ds_lq_pin_span(beanAddr, sizeof(DSLQSkillBeanState),
+                                         &next[i].skillBean[idx]);
+                }
+            }
         }
 
         for (size_t j = 0; j < count; j++) {
@@ -978,6 +1044,11 @@ static bool ds_lq_publish_enemy_read_source(
                 slot + kDSLienQuanSkillSlotCooldownOffset,
                 sizeof(DSLQLQCrypticInt32),
                 &next[i].summonerCooldown[slotIndex]);
+            uint64_t summBeanAddr = ds_lq_resolve_skill_bean_state_addr(slot);
+            if (summBeanAddr) {
+                (void)ds_lq_pin_span(summBeanAddr, sizeof(DSLQSkillBeanState),
+                                     &next[i].summonerBean[slotIndex]);
+            }
         }
     }
     // Do not publish a roster with permanently missing visibility bytes. The
@@ -2283,9 +2354,17 @@ static bool ds_lq_is_known_active_equip(uint16_t equipId) {
 
 static bool ds_lq_read_enemy_active_equip(uint64_t actor,
                                           uint16_t *equipIdOut,
-                                          uint64_t *cooldownAddrOut) {
+                                          uint64_t *cooldownAddrOut,
+                                          uint64_t *beanAddrOut,
+                                          uint64_t skillBeanAddrsOut[3]) {
     if (equipIdOut) *equipIdOut = 0;
     if (cooldownAddrOut) *cooldownAddrOut = 0;
+    if (beanAddrOut) *beanAddrOut = 0;
+    if (skillBeanAddrsOut) {
+        skillBeanAddrsOut[0] = 0;
+        skillBeanAddrsOut[1] = 0;
+        skillBeanAddrsOut[2] = 0;
+    }
     if (!ds_lq_valid(actor)) return false;
 
     uint64_t equipComp = ds_lq_read_ptr(
@@ -2373,11 +2452,9 @@ static bool ds_lq_read_enemy_active_equip(uint64_t actor,
     }
 
     if (equipIdOut) *equipIdOut = chosenEquipId;
-    if (chosenEquipId == 0 || chosenSlotType < 0 || !cooldownAddrOut) {
-        return true;
-    }
 
-    // Resolve the SkillSlot address for chosenSlotType to pin its cooldown.
+    // Resolve SkillSlot addresses for active equip AND any newly-unlocked
+    // multi-charge hero skills (S1/S2/S3).
     uint64_t skillControl = ds_lq_read_ptr(
         actor + kDSLienQuanActorRootSkillControlOffset);
     uint64_t slotArray = ds_lq_valid(skillControl)
@@ -2397,10 +2474,16 @@ static bool ds_lq_read_enemy_active_equip(uint64_t actor,
         uint64_t slot = snap.slots[j];
         if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
         int32_t st = -1;
-        if (ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset, &st, sizeof(st)) &&
-            st == chosenSlotType) {
-            *cooldownAddrOut = slot + kDSLienQuanSkillSlotCooldownOffset;
-            break;
+        if (!ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset, &st, sizeof(st)))
+            continue;
+        if (chosenEquipId != 0 && st == chosenSlotType) {
+            if (cooldownAddrOut)
+                *cooldownAddrOut = slot + kDSLienQuanSkillSlotCooldownOffset;
+            if (beanAddrOut)
+                *beanAddrOut = ds_lq_resolve_skill_bean_state_addr(slot);
+        } else if (skillBeanAddrsOut && st >= 1 && st <= 3) {
+            skillBeanAddrsOut[st - 1] =
+                ds_lq_resolve_skill_bean_state_addr(slot);
         }
     }
     return true;
@@ -2413,6 +2496,8 @@ static void ds_lq_refresh_enemy_active_equips(CFAbsoluteTime now) {
     uint64_t mapperEpoch = ds_debug_shmem_epoch();
     uint64_t actors[kDSLQMaxEnemies] = {};
     uint64_t existingCdAddrs[kDSLQMaxEnemies] = {};
+    uint64_t existingBeanAddrs[kDSLQMaxEnemies] = {};
+    uint64_t existingSkillBeanAddrs[kDSLQMaxEnemies][3] = {};
     uint16_t existingIds[kDSLQMaxEnemies] = {};
     int enemyCount = 0;
     uint64_t matchEpoch = 0;
@@ -2430,6 +2515,12 @@ static void ds_lq_refresh_enemy_active_equips(CFAbsoluteTime now) {
             existingIds[i] = g_dslqLiveSource.enemies[i].activeEquipId;
             existingCdAddrs[i] =
                 g_dslqLiveSource.enemies[i].activeEquipCooldown.remoteAddress;
+            existingBeanAddrs[i] =
+                g_dslqLiveSource.enemies[i].activeEquipBean.remoteAddress;
+            for (int k = 0; k < 3; k++) {
+                existingSkillBeanAddrs[i][k] =
+                    g_dslqLiveSource.enemies[i].skillBean[k].remoteAddress;
+            }
         }
     }
     os_unfair_lock_unlock(&g_dslqLiveSourceLock);
@@ -2438,18 +2529,44 @@ static void ds_lq_refresh_enemy_active_equips(CFAbsoluteTime now) {
     for (int i = 0; i < enemyCount; i++) {
         uint16_t equipId = 0;
         uint64_t cdAddr = 0;
-        if (!ds_lq_read_enemy_active_equip(actors[i], &equipId, &cdAddr)) {
+        uint64_t eqBeanAddr = 0;
+        uint64_t skBeanAddrs[3] = {};
+        if (!ds_lq_read_enemy_active_equip(actors[i], &equipId, &cdAddr,
+                                           &eqBeanAddr, skBeanAddrs)) {
             continue;
         }
         bool idChanged = (equipId != existingIds[i]);
         bool addrChanged = (cdAddr != existingCdAddrs[i]);
-        if (!idChanged && !addrChanged) continue;
-
-        DSLQPinnedSpan newSpan = {};
-        if (cdAddr != 0) {
-            (void)ds_lq_pin_span(cdAddr, sizeof(DSLQLQCrypticInt32), &newSpan);
+        bool eqBeanChanged = (eqBeanAddr != existingBeanAddrs[i]);
+        bool anySkillBeanChanged = false;
+        for (int k = 0; k < 3; k++) {
+            if (skBeanAddrs[k] != existingSkillBeanAddrs[i][k]) {
+                anySkillBeanChanged = true;
+            }
         }
-        DSLQPinnedSpan oldSpan = {};
+        if (!idChanged && !addrChanged && !eqBeanChanged && !anySkillBeanChanged)
+            continue;
+
+        DSLQPinnedSpan newCdSpan = {};
+        if (addrChanged && cdAddr != 0) {
+            (void)ds_lq_pin_span(cdAddr, sizeof(DSLQLQCrypticInt32), &newCdSpan);
+        }
+        DSLQPinnedSpan newEqBeanSpan = {};
+        if (eqBeanChanged && eqBeanAddr != 0) {
+            (void)ds_lq_pin_span(eqBeanAddr, sizeof(DSLQSkillBeanState),
+                                 &newEqBeanSpan);
+        }
+        DSLQPinnedSpan newSkBeanSpans[3] = {};
+        for (int k = 0; k < 3; k++) {
+            if (skBeanAddrs[k] != existingSkillBeanAddrs[i][k] &&
+                skBeanAddrs[k] != 0) {
+                (void)ds_lq_pin_span(skBeanAddrs[k], sizeof(DSLQSkillBeanState),
+                                     &newSkBeanSpans[k]);
+            }
+        }
+        DSLQPinnedSpan oldCdSpan = {};
+        DSLQPinnedSpan oldEqBeanSpan = {};
+        DSLQPinnedSpan oldSkBeanSpans[3] = {};
         bool installed = false;
         os_unfair_lock_lock(&g_dslqLiveSourceLock);
         if (g_dslqLiveSource.ready &&
@@ -2459,16 +2576,33 @@ static void ds_lq_refresh_enemy_active_equips(CFAbsoluteTime now) {
             g_dslqLiveSource.enemies[i].actor == actors[i]) {
             g_dslqLiveSource.enemies[i].activeEquipId = equipId;
             if (addrChanged) {
-                oldSpan = g_dslqLiveSource.enemies[i].activeEquipCooldown;
-                g_dslqLiveSource.enemies[i].activeEquipCooldown = newSpan;
+                oldCdSpan = g_dslqLiveSource.enemies[i].activeEquipCooldown;
+                g_dslqLiveSource.enemies[i].activeEquipCooldown = newCdSpan;
+            }
+            if (eqBeanChanged) {
+                oldEqBeanSpan = g_dslqLiveSource.enemies[i].activeEquipBean;
+                g_dslqLiveSource.enemies[i].activeEquipBean = newEqBeanSpan;
+            }
+            for (int k = 0; k < 3; k++) {
+                if (skBeanAddrs[k] != existingSkillBeanAddrs[i][k]) {
+                    oldSkBeanSpans[k] = g_dslqLiveSource.enemies[i].skillBean[k];
+                    g_dslqLiveSource.enemies[i].skillBean[k] = newSkBeanSpans[k];
+                }
             }
             installed = true;
         }
         os_unfair_lock_unlock(&g_dslqLiveSourceLock);
-        if (installed && addrChanged) {
-            ds_lq_unpin_span(oldSpan);
-        } else if (!installed || !addrChanged) {
-            ds_lq_unpin_span(newSpan);
+        if (installed) {
+            if (addrChanged) ds_lq_unpin_span(oldCdSpan);
+            if (eqBeanChanged) ds_lq_unpin_span(oldEqBeanSpan);
+            for (int k = 0; k < 3; k++) {
+                if (skBeanAddrs[k] != existingSkillBeanAddrs[i][k])
+                    ds_lq_unpin_span(oldSkBeanSpans[k]);
+            }
+        } else {
+            ds_lq_unpin_span(newCdSpan);
+            ds_lq_unpin_span(newEqBeanSpan);
+            for (int k = 0; k < 3; k++) ds_lq_unpin_span(newSkBeanSpans[k]);
         }
     }
 }
@@ -3100,6 +3234,12 @@ enum : uint8_t {
     kDSLQSmitePenaltyGroupCaesar = 1 << 0,
     kDSLQSmitePenaltyGroupSlayer = 1 << 1,
 };
+
+typedef struct {
+    int32_t beanAmount;
+    int32_t deltaTime;
+    int32_t maxDeltaTime;
+} DSLQSkillBeanState;
 
 typedef struct {
     uint64_t actor;
@@ -4697,6 +4837,19 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                         ds_lq_cryptic_int32_value(rawSkill), 0);
                     out[i].skillCooldown[k] = (milliseconds + 999) / 1000;
                 }
+                DSLQSkillBeanState bean = {};
+                if (source.enemies[i].skillBean[k].localFirst &&
+                    ds_lq_copy_pinned_span(source.enemies[i].skillBean[k],
+                                           &bean, sizeof(bean)) &&
+                    bean.beanAmount >= 0 && bean.beanAmount <= 20) {
+                    out[i].skillHasBean[k] = true;
+                    out[i].skillBeanCount[k] = bean.beanAmount;
+                    if (bean.beanAmount == 0 && out[i].skillCooldown[k] <= 0 &&
+                        bean.deltaTime > 0 && bean.deltaTime < 300000) {
+                        out[i].skillCooldown[k] = (bean.deltaTime + 999) / 1000;
+                        out[i].skillCooldownValid[k] = true;
+                    }
+                }
             }
             out[i].ultimateCooldownValid = out[i].skillCooldownValid[2];
             out[i].ultimateCooldown = out[i].skillCooldown[2];
@@ -4715,6 +4868,21 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                         ds_lq_cryptic_int32_value(rawSummoner), 0);
                     out[i].summonerCooldown[k] = (milliseconds + 999) / 1000;
                 }
+                DSLQSkillBeanState sbean = {};
+                if (source.enemies[i].summonerBean[k].localFirst &&
+                    ds_lq_copy_pinned_span(source.enemies[i].summonerBean[k],
+                                           &sbean, sizeof(sbean)) &&
+                    sbean.beanAmount >= 0 && sbean.beanAmount <= 20) {
+                    out[i].summonerHasBean[k] = true;
+                    out[i].summonerBeanCount[k] = sbean.beanAmount;
+                    if (sbean.beanAmount == 0 &&
+                        out[i].summonerCooldown[k] <= 0 &&
+                        sbean.deltaTime > 0 && sbean.deltaTime < 300000) {
+                        out[i].summonerCooldown[k] =
+                            (sbean.deltaTime + 999) / 1000;
+                        out[i].summonerValid[k] = true;
+                    }
+                }
             }
             out[i].activeEquipId = source.enemies[i].activeEquipId;
             DSLQLQCrypticInt32 rawEquipCd = {};
@@ -4728,6 +4896,22 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                 int32_t milliseconds = MAX(
                     ds_lq_cryptic_int32_value(rawEquipCd), 0);
                 out[i].activeEquipCooldown = (milliseconds + 999) / 1000;
+            }
+            DSLQSkillBeanState eqBean = {};
+            if (out[i].activeEquipId != 0 &&
+                source.enemies[i].activeEquipBean.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].activeEquipBean,
+                                       &eqBean, sizeof(eqBean)) &&
+                eqBean.beanAmount >= 0 && eqBean.beanAmount <= 20) {
+                out[i].activeEquipHasBean = true;
+                out[i].activeEquipBeanCount = eqBean.beanAmount;
+                if (eqBean.beanAmount == 0 &&
+                    out[i].activeEquipCooldown <= 0 &&
+                    eqBean.deltaTime > 0 && eqBean.deltaTime < 300000) {
+                    out[i].activeEquipCooldown =
+                        (eqBean.deltaTime + 999) / 1000;
+                    out[i].activeEquipCooldownValid = true;
+                }
             }
             int32_t behavior = 0;
             bool behaviorValid = source.enemies[i].behavior.localFirst &&

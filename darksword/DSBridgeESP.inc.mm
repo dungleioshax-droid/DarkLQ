@@ -1263,12 +1263,15 @@ static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CALayer *g_hostedLQSummonerIcons[5][2] = {};
 static CALayer *g_hostedLQSummonerDimOverlays[5][2] = {};
 static CATextLayer *g_hostedLQSummonerCodeLabels[5][2] = {};
+static CATextLayer *g_hostedLQSummonerBeanLabels[5][2] = {};
 static CALayer *g_hostedLQSkillIcons[5][3] = {};
 static CALayer *g_hostedLQSkillDimOverlays[5][3] = {};
 static CATextLayer *g_hostedLQSkillLabels[5][3] = {};
+static CATextLayer *g_hostedLQSkillBeanLabels[5][3] = {};
 static CALayer *g_hostedLQActiveEquipIcons[5] = {};
 static CALayer *g_hostedLQActiveEquipDimOverlays[5] = {};
 static CATextLayer *g_hostedLQActiveEquipLabels[5] = {};
+static CATextLayer *g_hostedLQActiveEquipBeanLabels[5] = {};
 static uint16_t g_hostedLQActiveEquipRenderedIds[5] = {};
 static CAShapeLayer *g_hostedLQUltimateDiamonds[5] = {};
 static CATextLayer *g_hostedLQUltimateLabels[5] = {};
@@ -1884,6 +1887,8 @@ static void ds_hosted_lq_hide_all(void) {
                 g_hostedLQSummonerDimOverlays[i][k].hidden = YES;
             if (g_hostedLQSummonerCodeLabels[i][k])
                 g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
+            if (g_hostedLQSummonerBeanLabels[i][k])
+                g_hostedLQSummonerBeanLabels[i][k].hidden = YES;
         }
         for (int k = 0; k < 3; k++) {
             if (g_hostedLQSkillIcons[i][k])
@@ -1892,6 +1897,8 @@ static void ds_hosted_lq_hide_all(void) {
                 g_hostedLQSkillDimOverlays[i][k].hidden = YES;
             if (g_hostedLQSkillLabels[i][k])
                 g_hostedLQSkillLabels[i][k].hidden = YES;
+            if (g_hostedLQSkillBeanLabels[i][k])
+                g_hostedLQSkillBeanLabels[i][k].hidden = YES;
         }
         if (g_hostedLQActiveEquipIcons[i])
             g_hostedLQActiveEquipIcons[i].hidden = YES;
@@ -1899,6 +1906,8 @@ static void ds_hosted_lq_hide_all(void) {
             g_hostedLQActiveEquipDimOverlays[i].hidden = YES;
         if (g_hostedLQActiveEquipLabels[i])
             g_hostedLQActiveEquipLabels[i].hidden = YES;
+        if (g_hostedLQActiveEquipBeanLabels[i])
+            g_hostedLQActiveEquipBeanLabels[i].hidden = YES;
         if (g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
         if (g_hostedLQUltimateLabels[i])
@@ -2329,6 +2338,7 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *eqIcon = g_hostedLQActiveEquipIcons[slot];
                 CALayer *eqDim = g_hostedLQActiveEquipDimOverlays[slot];
                 CATextLayer *eqLabel = g_hostedLQActiveEquipLabels[slot];
+                CATextLayer *eqBean = g_hostedLQActiveEquipBeanLabels[slot];
                 if (eqIcon) {
                     UIImage *eqImg = hero.activeEquipId != 0
                         ? DSLQActiveEquipIconForIdCached(hero.activeEquipId)
@@ -2369,10 +2379,25 @@ static void ds_hosted_apply_lq(void) {
                             }
                             eqLabel.hidden = !cooling;
                         }
+                        if (eqBean) {
+                            BOOL showBean = hero.activeEquipHasBean;
+                            if (showBean) {
+                                NSString *cnt = [NSString stringWithFormat:@"%d",
+                                                 hero.activeEquipBeanCount];
+                                if (![eqBean.string isEqualToString:cnt])
+                                    eqBean.string = cnt;
+                                eqBean.frame = CGRectMake(
+                                    stackX + skillSize - 9.0,
+                                    equipY + skillSize - 10.0,
+                                    14.0, 12.0);
+                            }
+                            eqBean.hidden = !showBean;
+                        }
                     } else {
                         eqIcon.hidden = YES;
                         if (eqDim) eqDim.hidden = YES;
                         if (eqLabel) eqLabel.hidden = YES;
+                        if (eqBean) eqBean.hidden = YES;
                     }
                 }
             }
@@ -2380,6 +2405,7 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *sIcon = g_hostedLQSkillIcons[slot][k];
                 CALayer *sDim = g_hostedLQSkillDimOverlays[slot][k];
                 CATextLayer *sLabel = g_hostedLQSkillLabels[slot][k];
+                CATextLayer *sBean = g_hostedLQSkillBeanLabels[slot][k];
                 if (!sIcon) continue;
                 UIImage *sImg = DSLQSkillIconForHeroCached(hero.configId, k);
                 if (!sImg && hero.configId != 0) {
@@ -2408,6 +2434,7 @@ static void ds_hosted_apply_lq(void) {
                 if (!sValid) {
                     if (sDim) sDim.hidden = YES;
                     if (sLabel) sLabel.hidden = YES;
+                    if (sBean) sBean.hidden = YES;
                     continue;
                 }
                 sIcon.contents = (__bridge id)sImg.CGImage;
@@ -2435,6 +2462,20 @@ static void ds_hosted_apply_lq(void) {
                     }
                     sLabel.hidden = !cooling;
                 }
+                if (sBean) {
+                    BOOL showBean = hero.skillHasBean[k];
+                    if (showBean) {
+                        NSString *cnt = [NSString stringWithFormat:@"%d",
+                                         hero.skillBeanCount[k]];
+                        if (![sBean.string isEqualToString:cnt])
+                            sBean.string = cnt;
+                        sBean.frame = CGRectMake(
+                            stackX + skillSize - 9.0,
+                            itemY + skillSize - 10.0,
+                            14.0, 12.0);
+                    }
+                    sBean.hidden = !showBean;
+                }
             }
             // Slot 4 reports inconsistent/bogus spell data on this build;
             // only slot 5 (the right-hand icon) is reliable.
@@ -2446,6 +2487,8 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQSummonerLabels[slot][0].hidden = YES;
             if (g_hostedLQSummonerCodeLabels[slot][0])
                 g_hostedLQSummonerCodeLabels[slot][0].hidden = YES;
+            if (g_hostedLQSummonerBeanLabels[slot][0])
+                g_hostedLQSummonerBeanLabels[slot][0].hidden = YES;
             for (int k = 1; k < 2; k++) {
                 CATextLayer *summonerLabel = g_hostedLQSummonerLabels[slot][k];
                 if (!summonerLabel) continue;
@@ -2457,12 +2500,16 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *icon = g_hostedLQSummonerIcons[slot][k];
                 CALayer *dimOverlay = g_hostedLQSummonerDimOverlays[slot][k];
                 CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
+                CATextLayer *summBean = g_hostedLQSummonerBeanLabels[slot][k];
                 icon.hidden = !valid;
                 if (codeLabel) codeLabel.hidden = YES;
                 BOOL cooling = valid && hero.summonerCooldown[k] > 0;
                 if (dimOverlay) dimOverlay.hidden = !cooling;
                 summonerLabel.hidden = !cooling;
-                if (!valid) continue;
+                if (!valid) {
+                    if (summBean) summBean.hidden = YES;
+                    continue;
+                }
                 UIImage *spellIcon =
                     DSLQSummonerIconForTypeCached(summonerType);
                 icon.contents = spellIcon
@@ -2481,6 +2528,20 @@ static void ds_hosted_apply_lq(void) {
                 summonerLabel.frame = CGRectMake(
                     stackX, iconY + (skillSize - 13.0) * 0.5,
                     skillSize, 13.0);
+                if (summBean) {
+                    BOOL showBean = hero.summonerHasBean[k];
+                    if (showBean) {
+                        NSString *cnt = [NSString stringWithFormat:@"%d",
+                                         hero.summonerBeanCount[k]];
+                        if (![summBean.string isEqualToString:cnt])
+                            summBean.string = cnt;
+                        summBean.frame = CGRectMake(
+                            stackX + skillSize - 9.0,
+                            iconY + skillSize - 10.0,
+                            14.0, 12.0);
+                    }
+                    summBean.hidden = !showBean;
+                }
             }
         } else {
             if (g_hostedLQHealthLabels[slot])
@@ -2492,6 +2553,8 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQSkillDimOverlays[slot][k].hidden = YES;
                 if (g_hostedLQSkillLabels[slot][k])
                     g_hostedLQSkillLabels[slot][k].hidden = YES;
+                if (g_hostedLQSkillBeanLabels[slot][k])
+                    g_hostedLQSkillBeanLabels[slot][k].hidden = YES;
             }
             if (g_hostedLQActiveEquipIcons[slot])
                 g_hostedLQActiveEquipIcons[slot].hidden = YES;
@@ -2499,6 +2562,8 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQActiveEquipDimOverlays[slot].hidden = YES;
             if (g_hostedLQActiveEquipLabels[slot])
                 g_hostedLQActiveEquipLabels[slot].hidden = YES;
+            if (g_hostedLQActiveEquipBeanLabels[slot])
+                g_hostedLQActiveEquipBeanLabels[slot].hidden = YES;
             for (int k = 0; k < 2; k++) {
                 if (g_hostedLQSummonerLabels[slot][k])
                     g_hostedLQSummonerLabels[slot][k].hidden = YES;
@@ -2508,6 +2573,8 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQSummonerDimOverlays[slot][k].hidden = YES;
                 if (g_hostedLQSummonerCodeLabels[slot][k])
                     g_hostedLQSummonerCodeLabels[slot][k].hidden = YES;
+                if (g_hostedLQSummonerBeanLabels[slot][k])
+                    g_hostedLQSummonerBeanLabels[slot][k].hidden = YES;
             }
         }
         if (view.hidden != heroHidden) view.hidden = heroHidden;
@@ -2579,6 +2646,8 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQSkillDimOverlays[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSkillLabels[i][k])
                 g_hostedLQSkillLabels[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSkillBeanLabels[i][k])
+                g_hostedLQSkillBeanLabels[i][k].hidden = YES;
         }
         if (!touched[i] && g_hostedLQActiveEquipIcons[i])
             g_hostedLQActiveEquipIcons[i].hidden = YES;
@@ -2586,6 +2655,8 @@ static void ds_hosted_apply_lq(void) {
             g_hostedLQActiveEquipDimOverlays[i].hidden = YES;
         if (!touched[i] && g_hostedLQActiveEquipLabels[i])
             g_hostedLQActiveEquipLabels[i].hidden = YES;
+        if (!touched[i] && g_hostedLQActiveEquipBeanLabels[i])
+            g_hostedLQActiveEquipBeanLabels[i].hidden = YES;
         for (int k = 0; k < 2; k++) {
             if (!touched[i] && g_hostedLQSummonerLabels[i][k])
                 g_hostedLQSummonerLabels[i][k].hidden = YES;
@@ -2595,6 +2666,8 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQSummonerDimOverlays[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSummonerCodeLabels[i][k])
                 g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
+            if (!touched[i] && g_hostedLQSummonerBeanLabels[i][k])
+                g_hostedLQSummonerBeanLabels[i][k].hidden = YES;
         }
         if (!touched[i] && g_hostedLQMinimapViews[i])
             g_hostedLQMinimapViews[i].hidden = YES;
@@ -3009,6 +3082,23 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 sLabel.hidden = YES;
                 [g_hostedLayer addSublayer:sLabel];
                 g_hostedLQSkillLabels[i][k] = sLabel;
+
+                CATextLayer *sBean = [CATextLayer layer];
+                sBean.actions = noAnim;
+                sBean.contentsScale = scale;
+                sBean.alignmentMode = kCAAlignmentCenter;
+                sBean.fontSize = 10.0;
+                sBean.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:10.0 weight:UIFontWeightHeavy];
+                sBean.foregroundColor =
+                    [UIColor colorWithRed:1.0 green:0.93 blue:0.15 alpha:1.0].CGColor;
+                sBean.shadowColor = UIColor.blackColor.CGColor;
+                sBean.shadowOpacity = 1.0f;
+                sBean.shadowRadius = 1.2f;
+                sBean.shadowOffset = CGSizeMake(0.0, 0.5);
+                sBean.hidden = YES;
+                [g_hostedLayer addSublayer:sBean];
+                g_hostedLQSkillBeanLabels[i][k] = sBean;
             }
 
             {
@@ -3047,6 +3137,23 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 eqLabel.hidden = YES;
                 [g_hostedLayer addSublayer:eqLabel];
                 g_hostedLQActiveEquipLabels[i] = eqLabel;
+
+                CATextLayer *eqBean = [CATextLayer layer];
+                eqBean.actions = noAnim;
+                eqBean.contentsScale = scale;
+                eqBean.alignmentMode = kCAAlignmentCenter;
+                eqBean.fontSize = 10.0;
+                eqBean.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:10.0 weight:UIFontWeightHeavy];
+                eqBean.foregroundColor =
+                    [UIColor colorWithRed:1.0 green:0.93 blue:0.15 alpha:1.0].CGColor;
+                eqBean.shadowColor = UIColor.blackColor.CGColor;
+                eqBean.shadowOpacity = 1.0f;
+                eqBean.shadowRadius = 1.2f;
+                eqBean.shadowOffset = CGSizeMake(0.0, 0.5);
+                eqBean.hidden = YES;
+                [g_hostedLayer addSublayer:eqBean];
+                g_hostedLQActiveEquipBeanLabels[i] = eqBean;
                 g_hostedLQActiveEquipRenderedIds[i] = 0;
             }
 
@@ -3098,6 +3205,23 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 code.hidden = YES;
                 [g_hostedLayer addSublayer:code];
                 g_hostedLQSummonerCodeLabels[i][k] = code;
+
+                CATextLayer *summBean = [CATextLayer layer];
+                summBean.actions = noAnim;
+                summBean.contentsScale = scale;
+                summBean.alignmentMode = kCAAlignmentCenter;
+                summBean.fontSize = 10.0;
+                summBean.font = (__bridge CFTypeRef)
+                    [UIFont systemFontOfSize:10.0 weight:UIFontWeightHeavy];
+                summBean.foregroundColor =
+                    [UIColor colorWithRed:1.0 green:0.93 blue:0.15 alpha:1.0].CGColor;
+                summBean.shadowColor = UIColor.blackColor.CGColor;
+                summBean.shadowOpacity = 1.0f;
+                summBean.shadowRadius = 1.2f;
+                summBean.shadowOffset = CGSizeMake(0.0, 0.5);
+                summBean.hidden = YES;
+                [g_hostedLayer addSublayer:summBean];
+                g_hostedLQSummonerBeanLabels[i][k] = summBean;
             }
 
             UIImageView *hero = [[UIImageView alloc]
@@ -3438,16 +3562,19 @@ static void ds_hosted_overlay_stop(void) {
                 g_hostedLQSkillIcons[index][k] = nil;
                 g_hostedLQSkillDimOverlays[index][k] = nil;
                 g_hostedLQSkillLabels[index][k] = nil;
+                g_hostedLQSkillBeanLabels[index][k] = nil;
             }
             g_hostedLQActiveEquipIcons[index] = nil;
             g_hostedLQActiveEquipDimOverlays[index] = nil;
             g_hostedLQActiveEquipLabels[index] = nil;
+            g_hostedLQActiveEquipBeanLabels[index] = nil;
             g_hostedLQActiveEquipRenderedIds[index] = 0;
             for (int k = 0; k < 2; k++) {
                 g_hostedLQSummonerLabels[index][k] = nil;
                 g_hostedLQSummonerIcons[index][k] = nil;
                 g_hostedLQSummonerDimOverlays[index][k] = nil;
                 g_hostedLQSummonerCodeLabels[index][k] = nil;
+                g_hostedLQSummonerBeanLabels[index][k] = nil;
             }
             g_hostedLQUltimateDiamonds[index] = nil;
             g_hostedLQUltimateLabels[index] = nil;
