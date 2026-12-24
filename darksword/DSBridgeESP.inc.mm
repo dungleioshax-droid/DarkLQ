@@ -1459,7 +1459,8 @@ static DSHostedLQMinimapLayout ds_hosted_lq_bigmap_layout(
     CGFloat gameCenterY,
     CGFloat overlayWidth,
     CGFloat overlayHeight,
-    CGFloat runtimeMinimapInset) {
+    CGFloat runtimeMinimapInset,
+    const DSHostedLQMinimapLayout *smallLayout) {
     DSHostedLQMinimapLayout layout = {};
     if (!viewport || !isfinite(gameScreenWidth) ||
         !isfinite(gameScreenHeight) || !isfinite(mapWidthPixels) ||
@@ -1483,37 +1484,34 @@ static DSHostedLQMinimapLayout ds_hosted_lq_bigmap_layout(
         return empty;
     }
 
-    CGFloat fallbackCenterX = runtimeMinimapInset + layout.mapWidth * 0.5;
-    CGFloat rawX = ds_hosted_lq_minimap_center_x(
-        gameCenterX, gameScreenWidth, viewport, overlayWidth,
-        runtimeMinimapInset, fallbackCenterX, nullptr);
-    if (rawX < layout.mapWidth * 0.40) {
-        layout.baseCenter.x = rawX + layout.mapWidth * 0.5;
-    } else if (rawX > overlayWidth - layout.mapWidth * 0.40) {
-        layout.baseCenter.x = rawX - layout.mapWidth * 0.5;
-    } else {
-        layout.baseCenter.x = rawX;
-    }
-
-    CGFloat centerY = layout.mapHeight * 0.5 + 1.0;
-    if (isfinite(gameCenterY) && gameCenterY > 0.0) {
-        CGFloat viewportY =
-            (gameCenterY / gameScreenHeight - viewport[1]) / viewport[3];
-        CGFloat rawY = (1.0 - viewportY) * overlayHeight;
-        // RefreshMinimapFinalPos projects bmUGUIRoot's lower pivot just like
-        // mmUGUIRoot. Only treat rawY as center/top-pivoted if subtracting
-        // halfH would place the map above the top of the screen.
-        CGFloat halfH = layout.mapHeight * 0.5;
-        CGFloat fromBottom = rawY - halfH;
-        if (isfinite(fromBottom) && fromBottom >= layout.mapHeight * 0.35) {
-            centerY = fromBottom;
-        } else if (isfinite(rawY) && rawY < layout.mapHeight * 0.35) {
-            centerY = rawY + halfH;
-        } else if (isfinite(rawY) && rawY >= 0.0 && rawY <= overlayHeight) {
-            centerY = rawY;
+    // The expanded big map shares the exact same top margin and horizontal
+    // safe-area inset as the small minimap (mirrored to the right edge when
+    // BigMapOnRight is active, or flush to the left edge when on the left).
+    // bmFinalScreenPos.x reliably identifies which side the big map is on.
+    CGFloat sideMargin = runtimeMinimapInset;
+    CGFloat topMargin = 2.0;
+    if (smallLayout && smallLayout->valid) {
+        CGFloat smallLeft =
+            smallLayout->baseCenter.x - smallLayout->mapWidth * 0.5;
+        CGFloat smallTop =
+            smallLayout->baseCenter.y - smallLayout->mapHeight * 0.5;
+        if (isfinite(smallLeft) && smallLeft >= 0.0 &&
+            smallLeft < overlayWidth * 0.25) {
+            sideMargin = smallLeft;
+        }
+        if (isfinite(smallTop) && smallTop >= 0.0 &&
+            smallTop < overlayHeight * 0.25) {
+            topMargin = smallTop;
         }
     }
-    layout.baseCenter.y = centerY;
+
+    BOOL onRightSide = isfinite(gameCenterX) &&
+                       gameCenterX > gameScreenWidth * 0.45;
+    (void)gameCenterY;
+    layout.baseCenter.x = onRightSide
+        ? (overlayWidth - sideMargin - layout.mapWidth * 0.5)
+        : (sideMargin + layout.mapWidth * 0.5);
+    layout.baseCenter.y = topMargin + layout.mapHeight * 0.5;
 
     CGPoint offset = ds_hosted_minimap_offset();
     layout.markerCenter = CGPointMake(layout.baseCenter.x + offset.x,
@@ -2225,7 +2223,8 @@ static void ds_hosted_apply_lq(void) {
                     sample.minimapScreenWidthPx, sample.minimapScreenHeightPx,
                     sample.minimapFormCameraViewport, sample.bigMapWidthPx,
                     sample.bigMapHeightPx, sample.bigMapCenterXPx,
-                    sample.bigMapCenterYPx, width, height, runtimeMinimapInset);
+                    sample.bigMapCenterYPx, width, height, runtimeMinimapInset,
+                    &minimapLayout);
             }
         }
         if (minimapLayout.valid && (!bigMapRequested || bigMinimapLayout.valid))
@@ -2619,8 +2618,8 @@ static void ds_hosted_apply_lq(void) {
                         ? MIN(MAX(markerLayout.mapWidth /
                                       minimapLayout.mapWidth,
                                   1.5),
-                              2.2)
-                        : 2.0;
+                              1.85)
+                        : 1.85;
                 minimapIconSize *= scaleBoost;
             }
             minimapView.frame = CGRectMake(
@@ -2780,7 +2779,7 @@ static void ds_hosted_apply_lq(void) {
                     monster->minimapFormCameraViewport,
                     monster->bigMapWidthPx, monster->bigMapHeightPx,
                     monster->bigMapCenterXPx, monster->bigMapCenterYPx,
-                    width, height, runtimeMinimapInset);
+                    width, height, runtimeMinimapInset, &minimapLayout);
                 monsterUsingBigMap = activeMonsterLayout.valid;
             } else if (monster && !monster->bigMapActive &&
                        !activeMonsterLayout.valid) {
