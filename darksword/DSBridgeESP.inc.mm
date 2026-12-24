@@ -1263,19 +1263,16 @@ static CATextLayer *g_hostedLQSummonerLabels[5][2] = {};
 static CALayer *g_hostedLQSummonerIcons[5][2] = {};
 static CALayer *g_hostedLQSummonerDimOverlays[5][2] = {};
 static CATextLayer *g_hostedLQSummonerCodeLabels[5][2] = {};
-static CAShapeLayer *g_hostedLQSummonerBeanRings[5][2] = {};
 static CAShapeLayer *g_hostedLQSummonerBeanSweeps[5][2] = {};
 static CATextLayer *g_hostedLQSummonerBeanLabels[5][2] = {};
 static CALayer *g_hostedLQSkillIcons[5][3] = {};
 static CALayer *g_hostedLQSkillDimOverlays[5][3] = {};
 static CATextLayer *g_hostedLQSkillLabels[5][3] = {};
-static CAShapeLayer *g_hostedLQSkillBeanRings[5][3] = {};
 static CAShapeLayer *g_hostedLQSkillBeanSweeps[5][3] = {};
 static CATextLayer *g_hostedLQSkillBeanLabels[5][3] = {};
 static CALayer *g_hostedLQActiveEquipIcons[5] = {};
 static CALayer *g_hostedLQActiveEquipDimOverlays[5] = {};
 static CATextLayer *g_hostedLQActiveEquipLabels[5] = {};
-static CAShapeLayer *g_hostedLQActiveEquipBeanRings[5] = {};
 static CAShapeLayer *g_hostedLQActiveEquipBeanSweeps[5] = {};
 static CATextLayer *g_hostedLQActiveEquipBeanLabels[5] = {};
 static uint16_t g_hostedLQActiveEquipRenderedIds[5] = {};
@@ -1862,23 +1859,6 @@ static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation) {
 
 #pragma mark - AOV icon render
 
-static CAShapeLayer *ds_hosted_lq_make_bean_ring(NSDictionary *noAnim,
-                                                 CGFloat scale) {
-    // Outer in-game charge ring: warm peach-amber fill over slate-blue track.
-    CAShapeLayer *ring = [CAShapeLayer layer];
-    ring.actions = noAnim;
-    ring.contentsScale = scale;
-    ring.fillColor = UIColor.clearColor.CGColor;
-    ring.strokeColor =
-        [UIColor colorWithRed:0.95 green:0.72 blue:0.40 alpha:1.0].CGColor;
-    ring.lineWidth = 2.0;
-    ring.lineCap = kCALineCapButt;
-    ring.strokeStart = 0.0;
-    ring.strokeEnd = 0.0;
-    ring.hidden = YES;
-    return ring;
-}
-
 static CAShapeLayer *ds_hosted_lq_make_bean_sweep(NSDictionary *noAnim,
                                                   CGFloat scale) {
     // In-game radial pie overlay + crisp white clock hands sweeping clockwise.
@@ -1928,55 +1908,35 @@ static NSAttributedString *ds_hosted_lq_bean_count_text(int32_t count) {
     return attr;
 }
 
-static void ds_hosted_lq_update_bean_ring(CAShapeLayer *ring,
-                                          CAShapeLayer *sweep,
-                                          CGRect iconFrame,
-                                          BOOL hasBean,
-                                          float progress) {
+static void ds_hosted_lq_update_bean_sweep(CAShapeLayer *sweep,
+                                           CGRect iconFrame,
+                                           BOOL hasBean,
+                                           float progress) {
+    if (!sweep) return;
     BOOL show = hasBean && progress > 0.005f && progress < 0.999f;
     if (!show) {
-        if (ring && !ring.hidden) ring.hidden = YES;
-        if (sweep && !sweep.hidden) sweep.hidden = YES;
+        if (!sweep.hidden) sweep.hidden = YES;
         return;
     }
-    if (ring) {
-        CGRect ringFrame = CGRectInset(iconFrame, -1.0, -1.0);
-        if (!CGRectEqualToRect(ring.frame, ringFrame) || ring.path == NULL) {
-            ring.frame = ringFrame;
-            CGFloat cx = CGRectGetMidX(ring.bounds);
-            CGFloat cy = CGRectGetMidY(ring.bounds);
-            CGFloat radius = MIN(cx, cy) - 1.0;
-            CGMutablePathRef path = CGPathCreateMutable();
-            CGPathAddArc(path, NULL, cx, cy, radius,
-                         -(CGFloat)M_PI_2,
-                         -(CGFloat)M_PI_2 + 2.0 * (CGFloat)M_PI, false);
-            ring.path = path;
-            CGPathRelease(path);
-        }
-        ring.strokeEnd = progress;
-        if (ring.hidden) ring.hidden = NO;
-    }
-    if (sweep) {
-        sweep.frame = iconFrame;
-        CGFloat cx = CGRectGetMidX(sweep.bounds);
-        CGFloat cy = CGRectGetMidY(sweep.bounds);
-        CGFloat radius = MIN(cx, cy);
-        CGFloat startAngle = -(CGFloat)M_PI_2;
-        CGFloat sweepAngle = startAngle + 2.0 * (CGFloat)M_PI * progress;
-        // Pie wedge over the uncharged portion (from sweepAngle clockwise to
-        // 12 o'clock), stroked in crisp white along both radial clock hands.
-        CGMutablePathRef path = CGPathCreateMutable();
-        CGPathMoveToPoint(path, NULL, cx, cy);
-        CGPathAddLineToPoint(path, NULL,
-                             cx + radius * cos(sweepAngle),
-                             cy + radius * sin(sweepAngle));
-        CGPathAddArc(path, NULL, cx, cy, radius,
-                     sweepAngle, startAngle + 2.0 * (CGFloat)M_PI, false);
-        CGPathCloseSubpath(path);
-        sweep.path = path;
-        CGPathRelease(path);
-        if (sweep.hidden) sweep.hidden = NO;
-    }
+    sweep.frame = iconFrame;
+    CGFloat cx = CGRectGetMidX(sweep.bounds);
+    CGFloat cy = CGRectGetMidY(sweep.bounds);
+    CGFloat radius = MIN(cx, cy);
+    CGFloat startAngle = -(CGFloat)M_PI_2;
+    CGFloat sweepAngle = startAngle + 2.0 * (CGFloat)M_PI * progress;
+    // Pie wedge over the uncharged portion (from sweepAngle clockwise to
+    // 12 o'clock), stroked in crisp white along both radial clock hands.
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathMoveToPoint(path, NULL, cx, cy);
+    CGPathAddLineToPoint(path, NULL,
+                         cx + radius * cos(sweepAngle),
+                         cy + radius * sin(sweepAngle));
+    CGPathAddArc(path, NULL, cx, cy, radius,
+                 sweepAngle, startAngle + 2.0 * (CGFloat)M_PI, false);
+    CGPathCloseSubpath(path);
+    sweep.path = path;
+    CGPathRelease(path);
+    if (sweep.hidden) sweep.hidden = NO;
 }
 
 static void ds_hosted_lq_hide_all(void) {
@@ -2008,8 +1968,6 @@ static void ds_hosted_lq_hide_all(void) {
                 g_hostedLQSummonerDimOverlays[i][k].hidden = YES;
             if (g_hostedLQSummonerCodeLabels[i][k])
                 g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
-            if (g_hostedLQSummonerBeanRings[i][k])
-                g_hostedLQSummonerBeanRings[i][k].hidden = YES;
             if (g_hostedLQSummonerBeanSweeps[i][k])
                 g_hostedLQSummonerBeanSweeps[i][k].hidden = YES;
             if (g_hostedLQSummonerBeanLabels[i][k])
@@ -2022,8 +1980,6 @@ static void ds_hosted_lq_hide_all(void) {
                 g_hostedLQSkillDimOverlays[i][k].hidden = YES;
             if (g_hostedLQSkillLabels[i][k])
                 g_hostedLQSkillLabels[i][k].hidden = YES;
-            if (g_hostedLQSkillBeanRings[i][k])
-                g_hostedLQSkillBeanRings[i][k].hidden = YES;
             if (g_hostedLQSkillBeanSweeps[i][k])
                 g_hostedLQSkillBeanSweeps[i][k].hidden = YES;
             if (g_hostedLQSkillBeanLabels[i][k])
@@ -2035,8 +1991,6 @@ static void ds_hosted_lq_hide_all(void) {
             g_hostedLQActiveEquipDimOverlays[i].hidden = YES;
         if (g_hostedLQActiveEquipLabels[i])
             g_hostedLQActiveEquipLabels[i].hidden = YES;
-        if (g_hostedLQActiveEquipBeanRings[i])
-            g_hostedLQActiveEquipBeanRings[i].hidden = YES;
         if (g_hostedLQActiveEquipBeanSweeps[i])
             g_hostedLQActiveEquipBeanSweeps[i].hidden = YES;
         if (g_hostedLQActiveEquipBeanLabels[i])
@@ -2472,7 +2426,6 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *eqIcon = g_hostedLQActiveEquipIcons[slot];
                 CALayer *eqDim = g_hostedLQActiveEquipDimOverlays[slot];
                 CATextLayer *eqLabel = g_hostedLQActiveEquipLabels[slot];
-                CAShapeLayer *eqRing = g_hostedLQActiveEquipBeanRings[slot];
                 CAShapeLayer *eqSweep = g_hostedLQActiveEquipBeanSweeps[slot];
                 CATextLayer *eqBean = g_hostedLQActiveEquipBeanLabels[slot];
                 if (eqIcon) {
@@ -2494,11 +2447,9 @@ static void ds_hosted_apply_lq(void) {
                         eqIcon.frame = eqFrame;
                         eqIcon.cornerRadius = skillSize * 0.5;
                         eqIcon.borderWidth = 1.0;
-                        eqIcon.borderColor = hero.activeEquipHasBean
-                            ? [UIColor colorWithRed:0.29 green:0.36 blue:0.48
-                                              alpha:0.95].CGColor
-                            : [UIColor colorWithRed:1.0 green:0.84 blue:0.32
-                                              alpha:0.95].CGColor;
+                        eqIcon.borderColor =
+                            [UIColor colorWithRed:1.0 green:0.84 blue:0.32
+                                            alpha:0.95].CGColor;
                         eqIcon.hidden = NO;
                         BOOL cooling = hero.activeEquipCooldownValid &&
                                        hero.activeEquipCooldown > 0;
@@ -2518,8 +2469,8 @@ static void ds_hosted_apply_lq(void) {
                             }
                             eqLabel.hidden = !cooling;
                         }
-                        ds_hosted_lq_update_bean_ring(
-                            eqRing, eqSweep, eqFrame, hero.activeEquipHasBean,
+                        ds_hosted_lq_update_bean_sweep(
+                            eqSweep, eqFrame, hero.activeEquipHasBean,
                             hero.activeEquipBeanProgress);
                         if (eqBean) {
                             BOOL showBean = hero.activeEquipHasBean;
@@ -2537,7 +2488,6 @@ static void ds_hosted_apply_lq(void) {
                         eqIcon.hidden = YES;
                         if (eqDim) eqDim.hidden = YES;
                         if (eqLabel) eqLabel.hidden = YES;
-                        if (eqRing) eqRing.hidden = YES;
                         if (eqSweep) eqSweep.hidden = YES;
                         if (eqBean) eqBean.hidden = YES;
                     }
@@ -2547,7 +2497,6 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *sIcon = g_hostedLQSkillIcons[slot][k];
                 CALayer *sDim = g_hostedLQSkillDimOverlays[slot][k];
                 CATextLayer *sLabel = g_hostedLQSkillLabels[slot][k];
-                CAShapeLayer *sRing = g_hostedLQSkillBeanRings[slot][k];
                 CAShapeLayer *sSweep = g_hostedLQSkillBeanSweeps[slot][k];
                 CATextLayer *sBean = g_hostedLQSkillBeanLabels[slot][k];
                 if (!sIcon) continue;
@@ -2578,7 +2527,6 @@ static void ds_hosted_apply_lq(void) {
                 if (!sValid) {
                     if (sDim) sDim.hidden = YES;
                     if (sLabel) sLabel.hidden = YES;
-                    if (sRing) sRing.hidden = YES;
                     if (sSweep) sSweep.hidden = YES;
                     if (sBean) sBean.hidden = YES;
                     continue;
@@ -2591,11 +2539,9 @@ static void ds_hosted_apply_lq(void) {
                 sIcon.cornerRadius = skillSize * 0.5;
                 BOOL cooling = hero.skillCooldownValid[k] &&
                                hero.skillCooldown[k] > 0;
-                sIcon.borderWidth = hero.skillHasBean[k] ? 1.2 : 0.8;
-                sIcon.borderColor = hero.skillHasBean[k]
-                    ? [UIColor colorWithRed:0.29 green:0.36 blue:0.48
-                                      alpha:0.95].CGColor
-                    : [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                sIcon.borderWidth = 0.8;
+                sIcon.borderColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
                 if (sDim) {
                     sDim.frame = sIcon.bounds;
                     sDim.hidden = !cooling;
@@ -2612,8 +2558,8 @@ static void ds_hosted_apply_lq(void) {
                     }
                     sLabel.hidden = !cooling;
                 }
-                ds_hosted_lq_update_bean_ring(
-                    sRing, sSweep, itemFrame, hero.skillHasBean[k],
+                ds_hosted_lq_update_bean_sweep(
+                    sSweep, itemFrame, hero.skillHasBean[k],
                     hero.skillBeanProgress[k]);
                 if (sBean) {
                     BOOL showBean = hero.skillHasBean[k];
@@ -2638,8 +2584,6 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQSummonerLabels[slot][0].hidden = YES;
             if (g_hostedLQSummonerCodeLabels[slot][0])
                 g_hostedLQSummonerCodeLabels[slot][0].hidden = YES;
-            if (g_hostedLQSummonerBeanRings[slot][0])
-                g_hostedLQSummonerBeanRings[slot][0].hidden = YES;
             if (g_hostedLQSummonerBeanSweeps[slot][0])
                 g_hostedLQSummonerBeanSweeps[slot][0].hidden = YES;
             if (g_hostedLQSummonerBeanLabels[slot][0])
@@ -2655,7 +2599,6 @@ static void ds_hosted_apply_lq(void) {
                 CALayer *icon = g_hostedLQSummonerIcons[slot][k];
                 CALayer *dimOverlay = g_hostedLQSummonerDimOverlays[slot][k];
                 CATextLayer *codeLabel = g_hostedLQSummonerCodeLabels[slot][k];
-                CAShapeLayer *summRing = g_hostedLQSummonerBeanRings[slot][k];
                 CAShapeLayer *summSweep = g_hostedLQSummonerBeanSweeps[slot][k];
                 CATextLayer *summBean = g_hostedLQSummonerBeanLabels[slot][k];
                 icon.hidden = !valid;
@@ -2664,7 +2607,6 @@ static void ds_hosted_apply_lq(void) {
                 if (dimOverlay) dimOverlay.hidden = !cooling;
                 summonerLabel.hidden = !cooling;
                 if (!valid) {
-                    if (summRing) summRing.hidden = YES;
                     if (summSweep) summSweep.hidden = YES;
                     if (summBean) summBean.hidden = YES;
                     continue;
@@ -2682,17 +2624,15 @@ static void ds_hosted_apply_lq(void) {
                                               skillSize, skillSize);
                 icon.frame = summFrame;
                 icon.cornerRadius = skillSize * 0.5;
-                icon.borderWidth = hero.summonerHasBean[k] ? 1.2 : 0.8;
-                icon.borderColor = hero.summonerHasBean[k]
-                    ? [UIColor colorWithRed:0.29 green:0.36 blue:0.48
-                                      alpha:0.95].CGColor
-                    : [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+                icon.borderWidth = 0.8;
+                icon.borderColor =
+                    [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
                 if (dimOverlay) dimOverlay.frame = icon.bounds;
                 summonerLabel.frame = CGRectMake(
                     stackX, iconY + (skillSize - 13.0) * 0.5,
                     skillSize, 13.0);
-                ds_hosted_lq_update_bean_ring(
-                    summRing, summSweep, summFrame, hero.summonerHasBean[k],
+                ds_hosted_lq_update_bean_sweep(
+                    summSweep, summFrame, hero.summonerHasBean[k],
                     hero.summonerBeanProgress[k]);
                 if (summBean) {
                     BOOL showBean = hero.summonerHasBean[k];
@@ -2717,8 +2657,6 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQSkillDimOverlays[slot][k].hidden = YES;
                 if (g_hostedLQSkillLabels[slot][k])
                     g_hostedLQSkillLabels[slot][k].hidden = YES;
-                if (g_hostedLQSkillBeanRings[slot][k])
-                    g_hostedLQSkillBeanRings[slot][k].hidden = YES;
                 if (g_hostedLQSkillBeanSweeps[slot][k])
                     g_hostedLQSkillBeanSweeps[slot][k].hidden = YES;
                 if (g_hostedLQSkillBeanLabels[slot][k])
@@ -2730,8 +2668,6 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQActiveEquipDimOverlays[slot].hidden = YES;
             if (g_hostedLQActiveEquipLabels[slot])
                 g_hostedLQActiveEquipLabels[slot].hidden = YES;
-            if (g_hostedLQActiveEquipBeanRings[slot])
-                g_hostedLQActiveEquipBeanRings[slot].hidden = YES;
             if (g_hostedLQActiveEquipBeanSweeps[slot])
                 g_hostedLQActiveEquipBeanSweeps[slot].hidden = YES;
             if (g_hostedLQActiveEquipBeanLabels[slot])
@@ -2745,8 +2681,6 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQSummonerDimOverlays[slot][k].hidden = YES;
                 if (g_hostedLQSummonerCodeLabels[slot][k])
                     g_hostedLQSummonerCodeLabels[slot][k].hidden = YES;
-                if (g_hostedLQSummonerBeanRings[slot][k])
-                    g_hostedLQSummonerBeanRings[slot][k].hidden = YES;
                 if (g_hostedLQSummonerBeanSweeps[slot][k])
                     g_hostedLQSummonerBeanSweeps[slot][k].hidden = YES;
                 if (g_hostedLQSummonerBeanLabels[slot][k])
@@ -2822,8 +2756,6 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQSkillDimOverlays[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSkillLabels[i][k])
                 g_hostedLQSkillLabels[i][k].hidden = YES;
-            if (!touched[i] && g_hostedLQSkillBeanRings[i][k])
-                g_hostedLQSkillBeanRings[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSkillBeanSweeps[i][k])
                 g_hostedLQSkillBeanSweeps[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSkillBeanLabels[i][k])
@@ -2835,8 +2767,6 @@ static void ds_hosted_apply_lq(void) {
             g_hostedLQActiveEquipDimOverlays[i].hidden = YES;
         if (!touched[i] && g_hostedLQActiveEquipLabels[i])
             g_hostedLQActiveEquipLabels[i].hidden = YES;
-        if (!touched[i] && g_hostedLQActiveEquipBeanRings[i])
-            g_hostedLQActiveEquipBeanRings[i].hidden = YES;
         if (!touched[i] && g_hostedLQActiveEquipBeanSweeps[i])
             g_hostedLQActiveEquipBeanSweeps[i].hidden = YES;
         if (!touched[i] && g_hostedLQActiveEquipBeanLabels[i])
@@ -2850,8 +2780,6 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQSummonerDimOverlays[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSummonerCodeLabels[i][k])
                 g_hostedLQSummonerCodeLabels[i][k].hidden = YES;
-            if (!touched[i] && g_hostedLQSummonerBeanRings[i][k])
-                g_hostedLQSummonerBeanRings[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSummonerBeanSweeps[i][k])
                 g_hostedLQSummonerBeanSweeps[i][k].hidden = YES;
             if (!touched[i] && g_hostedLQSummonerBeanLabels[i][k])
@@ -3275,10 +3203,6 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 [g_hostedLayer addSublayer:sSweep];
                 g_hostedLQSkillBeanSweeps[i][k] = sSweep;
 
-                CAShapeLayer *sRing = ds_hosted_lq_make_bean_ring(noAnim, scale);
-                [g_hostedLayer addSublayer:sRing];
-                g_hostedLQSkillBeanRings[i][k] = sRing;
-
                 CATextLayer *sBean = ds_hosted_lq_make_bean_label(noAnim, scale);
                 [g_hostedLayer addSublayer:sBean];
                 g_hostedLQSkillBeanLabels[i][k] = sBean;
@@ -3324,10 +3248,6 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 CAShapeLayer *eqSweep = ds_hosted_lq_make_bean_sweep(noAnim, scale);
                 [g_hostedLayer addSublayer:eqSweep];
                 g_hostedLQActiveEquipBeanSweeps[i] = eqSweep;
-
-                CAShapeLayer *eqRing = ds_hosted_lq_make_bean_ring(noAnim, scale);
-                [g_hostedLayer addSublayer:eqRing];
-                g_hostedLQActiveEquipBeanRings[i] = eqRing;
 
                 CATextLayer *eqBean = ds_hosted_lq_make_bean_label(noAnim, scale);
                 [g_hostedLayer addSublayer:eqBean];
@@ -3387,10 +3307,6 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
                 CAShapeLayer *summSweep = ds_hosted_lq_make_bean_sweep(noAnim, scale);
                 [g_hostedLayer addSublayer:summSweep];
                 g_hostedLQSummonerBeanSweeps[i][k] = summSweep;
-
-                CAShapeLayer *summRing = ds_hosted_lq_make_bean_ring(noAnim, scale);
-                [g_hostedLayer addSublayer:summRing];
-                g_hostedLQSummonerBeanRings[i][k] = summRing;
 
                 CATextLayer *summBean = ds_hosted_lq_make_bean_label(noAnim, scale);
                 [g_hostedLayer addSublayer:summBean];
@@ -3735,14 +3651,12 @@ static void ds_hosted_overlay_stop(void) {
                 g_hostedLQSkillIcons[index][k] = nil;
                 g_hostedLQSkillDimOverlays[index][k] = nil;
                 g_hostedLQSkillLabels[index][k] = nil;
-                g_hostedLQSkillBeanRings[index][k] = nil;
                 g_hostedLQSkillBeanSweeps[index][k] = nil;
                 g_hostedLQSkillBeanLabels[index][k] = nil;
             }
             g_hostedLQActiveEquipIcons[index] = nil;
             g_hostedLQActiveEquipDimOverlays[index] = nil;
             g_hostedLQActiveEquipLabels[index] = nil;
-            g_hostedLQActiveEquipBeanRings[index] = nil;
             g_hostedLQActiveEquipBeanSweeps[index] = nil;
             g_hostedLQActiveEquipBeanLabels[index] = nil;
             g_hostedLQActiveEquipRenderedIds[index] = 0;
@@ -3751,7 +3665,6 @@ static void ds_hosted_overlay_stop(void) {
                 g_hostedLQSummonerIcons[index][k] = nil;
                 g_hostedLQSummonerDimOverlays[index][k] = nil;
                 g_hostedLQSummonerCodeLabels[index][k] = nil;
-                g_hostedLQSummonerBeanRings[index][k] = nil;
                 g_hostedLQSummonerBeanSweeps[index][k] = nil;
                 g_hostedLQSummonerBeanLabels[index][k] = nil;
             }
