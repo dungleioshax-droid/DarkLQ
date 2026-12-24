@@ -232,7 +232,6 @@ static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
 // installs keep their ESP behaviour until the user turns it off).
 static std::atomic<bool> g_dslqShowEnemiesEnabled(true);
 static std::atomic<bool> g_dslqShowSummonerEnabled(true);
-static std::atomic<bool> g_dslqAutoMinimapEnabled(true);
 static bool g_dslqAutoSmiteLoadedDefaults = false;
 static bool g_dslqAutoSmiteWasEnabled = false;
 static uint64_t g_dslqAutoSmitePool = 0;
@@ -1327,16 +1326,6 @@ static void ds_lq_show_summoner_set(bool enabled) {
                                          forKey:kDSHostedShowSummonerEnabledKey];
 }
 
-static bool ds_lq_auto_minimap_enabled(void) {
-    return g_dslqAutoMinimapEnabled.load(std::memory_order_acquire);
-}
-
-static void ds_lq_auto_minimap_set(bool enabled) {
-    g_dslqAutoMinimapEnabled.store(enabled, std::memory_order_release);
-    [NSUserDefaults.standardUserDefaults setBool:enabled
-                                         forKey:kDSHostedAutoMinimapEnabledKey];
-}
-
 static float ds_lq_camera_zoom_value(void) {
     return g_dslqCamZoomValue.load(std::memory_order_acquire);
 }
@@ -1412,12 +1401,6 @@ static void ds_lq_camera_zoom_tick(CFAbsoluteTime now) {
             ? [defaults boolForKey:kDSHostedShowSummonerEnabledKey] : true;
         g_dslqShowSummonerEnabled.store(showSummoner,
                                         std::memory_order_release);
-        id storedAutoMinimap =
-            [defaults objectForKey:kDSHostedAutoMinimapEnabledKey];
-        bool autoMinimap = storedAutoMinimap
-            ? [defaults boolForKey:kDSHostedAutoMinimapEnabledKey] : true;
-        g_dslqAutoMinimapEnabled.store(autoMinimap,
-                                       std::memory_order_release);
     }
     if (!g_dslqCamZoomLoadedDefaults) {
         g_dslqCamZoomLoadedDefaults = true;
@@ -4571,8 +4554,7 @@ static int ds_lq_copy_projected_monsters(
     }
     if (!projectionOK || hostCamp <= 0) return -1;
     ds_lq_minimap_use_last_good(minimap);
-    bool useBigMap = ds_lq_auto_minimap_enabled() &&
-                     (minimap.curMapType == 2 || minimap.curMapType == 3) &&
+    bool useBigMap = (minimap.curMapType == 2 || minimap.curMapType == 3) &&
                      minimap.bmValid;
     for (int i = 0; i < sourceCount; i++) {
         const MonsterFrameSample &sample = samples[i];
@@ -4883,8 +4865,7 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
         g_dslqProjectionFrameCache.hostCamp = hostCamp;
         g_dslqProjectionFrameCache.valid = true;
     }
-    bool useBigMap = ds_lq_auto_minimap_enabled() &&
-                     (minimap.curMapType == 2 || minimap.curMapType == 3) &&
+    bool useBigMap = (minimap.curMapType == 2 || minimap.curMapType == 3) &&
                      minimap.bmValid;
     for (int i = 0; i < enemyCount; i++) {
         if (dead[i]) continue;

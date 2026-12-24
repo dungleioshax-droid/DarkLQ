@@ -752,8 +752,6 @@ static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_show_summoner_enabled(void);
 static void ds_lq_show_summoner_set(bool enabled);
-static bool ds_lq_auto_minimap_enabled(void);
-static void ds_lq_auto_minimap_set(bool enabled);
 static bool ds_lq_has_render_source(void);
 static void ds_lq_invalidate_projection_for_orientation(void);
 static void ds_hosted_apply_lq(void);
@@ -761,7 +759,6 @@ static void ds_hosted_apply_lq(void);
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
 static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
 static NSString * const kDSHostedShowSummonerEnabledKey = @"lq_show_summoner_enabled";
-static NSString * const kDSHostedAutoMinimapEnabledKey = @"lq_auto_minimap_enabled";
 static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
