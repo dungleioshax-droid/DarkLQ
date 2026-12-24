@@ -412,12 +412,6 @@ typedef struct {
 } DSLQEnemyReadSource;
 
 typedef struct {
-    int32_t beanAmount;
-    int32_t deltaTime;
-    int32_t maxDeltaTime;
-} DSLQSkillBeanState;
-
-typedef struct {
     uint64_t actor;
     uint32_t configId;
     int32_t actorCamp;
@@ -466,12 +460,6 @@ static DSLQLiveRenderSource g_dslqLiveSource = {};
 static os_unfair_lock g_dslqMonsterLock = OS_UNFAIR_LOCK_INIT;
 static DSLQMonsterReadSource g_dslqMonsterSource = {};
 static uint64_t g_dslqMonsterBattle = 0;
-typedef struct {
-    int32_t beanAmount;
-    int32_t deltaTime;
-    int32_t maxDeltaTime;
-} DSLQSkillBeanState;
-
 typedef struct {
     uint64_t actor;
     uint32_t configId;
@@ -3234,12 +3222,6 @@ enum : uint8_t {
     kDSLQSmitePenaltyGroupCaesar = 1 << 0,
     kDSLQSmitePenaltyGroupSlayer = 1 << 1,
 };
-
-typedef struct {
-    int32_t beanAmount;
-    int32_t deltaTime;
-    int32_t maxDeltaTime;
-} DSLQSkillBeanState;
 
 typedef struct {
     uint64_t actor;
