@@ -51,6 +51,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
 
 @property (nonatomic, strong) UILabel *headerSettings;
 @property (nonatomic, strong) MenuToggleButton *btnCamZoom;
+@property (nonatomic, strong) MenuToggleButton *btnAutoMinimap;
 @property (nonatomic, strong) MenuToggleButton *btnResetMap;
 @property (nonatomic, strong) MenuToggleButton *btnResetAll;
 @property (nonatomic, strong) MenuSliderRow *sliderCamZoom;
@@ -75,9 +76,13 @@ static const CGFloat kMadnessPanelH = 260.0f;
     if (![defaults objectForKey:kDSHostedShowSummonerEnabledKey]) {
         [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
     }
+    if (![defaults objectForKey:kDSHostedAutoMinimapEnabledKey]) {
+        [defaults setBool:YES forKey:kDSHostedAutoMinimapEnabledKey];
+    }
 
     BOOL showEnemies = [defaults boolForKey:kDSHostedShowEnemiesEnabledKey];
     BOOL showSummoner = [defaults boolForKey:kDSHostedShowSummonerEnabledKey];
+    BOOL autoMinimap = [defaults boolForKey:kDSHostedAutoMinimapEnabledKey];
     BOOL autoSmite = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL camEnabled = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
@@ -88,6 +93,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
 
     ds_lq_show_enemies_set(showEnemies);
     ds_lq_show_summoner_set(showSummoner);
+    ds_lq_auto_minimap_set(autoMinimap);
     ds_lq_auto_smite_set(autoSmite);
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_camera_zoom_set(camEnabled, initialZoom);
@@ -391,6 +397,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
 
         [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
+        [self.btnAutoMinimap setTitle:@"AUTO MINIMAP" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"ĐẶT LẠI MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
 
@@ -408,6 +415,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
 
         [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
+        [self.btnAutoMinimap setTitle:@"AUTO MINIMAP" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"RESET MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
 
@@ -482,7 +490,15 @@ static const CGFloat kMadnessPanelH = 260.0f;
         ds_lq_camera_zoom_set(isOn, z);
     };
 
-    self.btnResetMap = [self btn:@"ĐẶT LẠI MAP" frame:CGRectMake(x1, 82, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAutoMinimap = [self btn:@"AUTO MINIMAP" frame:CGRectMake(x1, 82, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAutoMinimap.on = [defaults boolForKey:kDSHostedAutoMinimapEnabledKey];
+    self.btnAutoMinimap.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAutoMinimapEnabledKey];
+        ds_lq_auto_minimap_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnResetMap = [self btn:@"ĐẶT LẠI MAP" frame:CGRectMake(x2, 82, colW, btnH) inView:self.scroll italic:YES];
     self.btnResetMap.on = NO;
     self.btnResetMap.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -493,7 +509,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
         ds_hosted_apply_lq();
     };
 
-    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x2, 82, colW, btnH) inView:self.scroll italic:YES];
+    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x3, 82, colW, btnH) inView:self.scroll italic:YES];
     self.btnResetAll.on = NO;
     self.btnResetAll.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -552,6 +568,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     [defaults setBool:YES forKey:kDSHostedShowEnemiesEnabledKey];
     [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedAutoMinimapEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedCamZoomEnabledKey];
@@ -559,6 +576,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
 
     self.btnShowEnemies.on = YES;
     self.btnShowSummoner.on = YES;
+    self.btnAutoMinimap.on = YES;
     self.btnAutoSmite.on = NO;
     self.btnBossOnly.on = NO;
     self.btnCamZoom.on = NO;
@@ -568,6 +586,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
 
     ds_lq_show_enemies_set(true);
     ds_lq_show_summoner_set(true);
+    ds_lq_auto_minimap_set(true);
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_camera_zoom_set(false, 1.0f);

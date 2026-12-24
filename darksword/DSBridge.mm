@@ -908,6 +908,13 @@ typedef struct {
     float minimapX;
     float minimapY;
     int32_t minimapRoomType;
+    bool bigMapActive;
+    float bigMapCenterXPx;
+    float bigMapCenterYPx;
+    float bigMapWidthPx;
+    float bigMapHeightPx;
+    float bigMapAnchorXPx;
+    float bigMapAnchorYPx;
     bool inSight;
     bool visible;
 } DSLQProjectedHero;
@@ -934,6 +941,13 @@ typedef struct {
     float minimapX;
     float minimapY;
     int32_t minimapRoomType;
+    bool bigMapActive;
+    float bigMapCenterXPx;
+    float bigMapCenterYPx;
+    float bigMapWidthPx;
+    float bigMapHeightPx;
+    float bigMapAnchorXPx;
+    float bigMapAnchorYPx;
     bool visible;
 } DSLQProjectedMonster;
 static const int kDSLQMaxHeroes = 10;

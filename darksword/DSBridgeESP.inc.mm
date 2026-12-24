@@ -752,6 +752,8 @@ static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_show_summoner_enabled(void);
 static void ds_lq_show_summoner_set(bool enabled);
+static bool ds_lq_auto_minimap_enabled(void);
+static void ds_lq_auto_minimap_set(bool enabled);
 static bool ds_lq_has_render_source(void);
 static void ds_lq_invalidate_projection_for_orientation(void);
 static void ds_hosted_apply_lq(void);
@@ -759,6 +761,7 @@ static void ds_hosted_apply_lq(void);
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
 static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
 static NSString * const kDSHostedShowSummonerEnabledKey = @"lq_show_summoner_enabled";
+static NSString * const kDSHostedAutoMinimapEnabledKey = @"lq_auto_minimap_enabled";
 static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
@@ -1250,6 +1253,7 @@ static UIImageView *g_hostedLQMinimapViews[5] = {};
 static CGPoint g_hostedLQHeroLastMinimapPositions[5] = {};
 static BOOL g_hostedLQHeroHasMinimapPosition[5] = {};
 static uint64_t g_hostedLQHeroMinimapLastSeen[5] = {};
+static BOOL g_hostedLQWasBigMapActive = NO;
 static UIImageView *g_hostedLQStatusHeroViews[5] = {};
 static CALayer *g_hostedLQStatusDimOverlays[5] = {};
 static CATextLayer *g_hostedLQStatusReviveLabels[5] = {};
@@ -1429,6 +1433,96 @@ static DSHostedLQMinimapLayout ds_hosted_lq_minimap_layout(
             storePosMode, layout.mapHeight, rawAnchorY, nodeRatio,
             layout.scaleY);
     }
+
+    CGPoint offset = ds_hosted_minimap_offset();
+    layout.markerCenter = CGPointMake(layout.baseCenter.x + offset.x,
+                                      layout.baseCenter.y + offset.y);
+    layout.valid = isfinite(layout.baseCenter.x) &&
+                   isfinite(layout.baseCenter.y) &&
+                   isfinite(layout.markerCenter.x) &&
+                   isfinite(layout.markerCenter.y);
+    return layout;
+}
+
+static DSHostedLQMinimapLayout ds_hosted_lq_bigmap_layout(
+    CGFloat gameScreenWidth,
+    CGFloat gameScreenHeight,
+    const float viewport[4],
+    CGFloat mapWidthPixels,
+    CGFloat mapHeightPixels,
+    CGFloat gameCenterX,
+    CGFloat gameCenterY,
+    CGFloat overlayWidth,
+    CGFloat overlayHeight,
+    CGFloat runtimeMinimapInset) {
+    DSHostedLQMinimapLayout layout = {};
+    if (!viewport || !isfinite(gameScreenWidth) ||
+        !isfinite(gameScreenHeight) || !isfinite(mapWidthPixels) ||
+        !isfinite(mapHeightPixels) || gameScreenWidth <= 0.0 ||
+        gameScreenHeight <= 0.0 || viewport[2] <= 0.0f ||
+        viewport[3] <= 0.0f || mapWidthPixels <= 0.0 ||
+        mapHeightPixels <= 0.0 || overlayWidth <= 0.0 ||
+        overlayHeight <= 0.0) {
+        return layout;
+    }
+
+    layout.scaleX = overlayWidth / (gameScreenWidth * viewport[2]);
+    layout.scaleY = overlayHeight / (gameScreenHeight * viewport[3]);
+    layout.mapWidth = mapWidthPixels * layout.scaleX;
+    layout.mapHeight = mapHeightPixels * layout.scaleY;
+    if (!isfinite(layout.scaleX) || !isfinite(layout.scaleY) ||
+        !isfinite(layout.mapWidth) || !isfinite(layout.mapHeight) ||
+        layout.scaleX <= 0.0 || layout.scaleY <= 0.0 ||
+        layout.mapWidth <= 0.0 || layout.mapHeight <= 0.0) {
+        DSHostedLQMinimapLayout empty = {};
+        return empty;
+    }
+
+    CGFloat fallbackCenterX = runtimeMinimapInset + layout.mapWidth * 0.5;
+    CGFloat rawX = ds_hosted_lq_minimap_center_x(
+        gameCenterX, gameScreenWidth, viewport, overlayWidth,
+        runtimeMinimapInset, fallbackCenterX, nullptr);
+    if (rawX < layout.mapWidth * 0.40) {
+        layout.baseCenter.x = rawX + layout.mapWidth * 0.5;
+    } else if (rawX > overlayWidth - layout.mapWidth * 0.40) {
+        layout.baseCenter.x = rawX - layout.mapWidth * 0.5;
+    } else {
+        layout.baseCenter.x = rawX;
+    }
+
+    CGFloat centerY = overlayHeight * 0.5;
+    if (isfinite(gameCenterY) && gameCenterY > 0.0) {
+        CGFloat viewportY =
+            (gameCenterY / gameScreenHeight - viewport[1]) / viewport[3];
+        CGFloat rawY = (1.0 - viewportY) * overlayHeight;
+        CGFloat halfH = layout.mapHeight * 0.5;
+        CGFloat candidates[3] = {
+            rawY - halfH, // bottom pivot (same as mmUGUIRoot)
+            rawY,         // center pivot
+            rawY + halfH  // top pivot
+        };
+        CGFloat bestY = rawY;
+        CGFloat bestScore = CGFLOAT_MAX;
+        BOOL foundInBounds = NO;
+        for (int k = 0; k < 3; k++) {
+            CGFloat cy = candidates[k];
+            if (!isfinite(cy)) continue;
+            BOOL inBounds = (cy - halfH >= -12.0) &&
+                            (cy + halfH <= overlayHeight + 12.0);
+            CGFloat distToMid = fabs(cy - overlayHeight * 0.5);
+            if (inBounds && (!foundInBounds || distToMid < bestScore)) {
+                foundInBounds = YES;
+                bestScore = distToMid;
+                bestY = cy;
+            }
+        }
+        if (foundInBounds) {
+            centerY = bestY;
+        } else if (isfinite(rawY) && rawY >= 0.0 && rawY <= overlayHeight) {
+            centerY = rawY;
+        }
+    }
+    layout.baseCenter.y = centerY;
 
     CGPoint offset = ds_hosted_minimap_offset();
     layout.markerCenter = CGPointMake(layout.baseCenter.x + offset.x,
@@ -1774,6 +1868,7 @@ static void ds_hosted_apply_orientation(UIInterfaceOrientation orientation) {
 #pragma mark - AOV icon render
 
 static void ds_hosted_lq_hide_all(void) {
+    g_hostedLQWasBigMapActive = NO;
     for (int i = 0; i < kDSLQMaxEnemies; i++) {
         UIImageView *view = g_hostedLQHeroViews[i];
         if (view && !view.hidden) view.hidden = YES;
@@ -2107,16 +2202,45 @@ static void ds_hosted_apply_lq(void) {
     CGFloat landscapeLeftInset = notchHeight > 30.0 ? 41.0 : 0.0;
     CGFloat runtimeMinimapInset = notchHeight > 30.0 ? notchHeight : 0.0;
     DSHostedLQMinimapLayout minimapLayout = {};
-    for (int i = 0; i < count && !minimapLayout.valid; i++) {
+    DSHostedLQMinimapLayout bigMinimapLayout = {};
+    BOOL bigMapRequested = NO;
+    for (int i = 0; i < count; i++) {
         const DSLQProjectedHero &sample = heroes[i];
-        minimapLayout = ds_hosted_lq_minimap_layout(
-            sample.minimapScreenWidthPx, sample.minimapScreenHeightPx,
-            sample.minimapFormCameraViewport, sample.minimapWidthPx,
-            sample.minimapHeightPx, sample.minimapCenterXPx,
-            sample.minimapCenterYPx, sample.minimapAnchorYPx,
-            sample.minimapStorePosMode, sample.minimapRoomType,
-            width, height, runtimeMinimapInset);
+        if (!minimapLayout.valid) {
+            minimapLayout = ds_hosted_lq_minimap_layout(
+                sample.minimapScreenWidthPx, sample.minimapScreenHeightPx,
+                sample.minimapFormCameraViewport, sample.minimapWidthPx,
+                sample.minimapHeightPx, sample.minimapCenterXPx,
+                sample.minimapCenterYPx, sample.minimapAnchorYPx,
+                sample.minimapStorePosMode, sample.minimapRoomType,
+                width, height, runtimeMinimapInset);
+        }
+        if (sample.bigMapActive) {
+            bigMapRequested = YES;
+            if (!bigMinimapLayout.valid) {
+                bigMinimapLayout = ds_hosted_lq_bigmap_layout(
+                    sample.minimapScreenWidthPx, sample.minimapScreenHeightPx,
+                    sample.minimapFormCameraViewport, sample.bigMapWidthPx,
+                    sample.bigMapHeightPx, sample.bigMapCenterXPx,
+                    sample.bigMapCenterYPx, width, height, runtimeMinimapInset);
+            }
+        }
+        if (minimapLayout.valid && (!bigMapRequested || bigMinimapLayout.valid))
+            break;
     }
+    BOOL usingBigMap = bigMapRequested && bigMinimapLayout.valid;
+    BOOL bigMapStateChanged = (usingBigMap != g_hostedLQWasBigMapActive);
+    if (bigMapStateChanged) {
+        g_hostedLQWasBigMapActive = usingBigMap;
+        for (int i = 0; i < kDSLQMaxEnemies; i++) {
+            g_hostedLQHeroHasMinimapPosition[i] = NO;
+        }
+        for (int i = 0; i < kDSLQMaxMonsters; i++) {
+            g_hostedLQMonsterHasMapPosition[i] = NO;
+        }
+    }
+    const DSHostedLQMinimapLayout &markerLayout =
+        usingBigMap ? bigMinimapLayout : minimapLayout;
     ++g_hostedLQRenderSequence;
     for (int i = 0; i < count; i++) {
         const DSLQProjectedHero &hero = heroes[i];
@@ -2340,13 +2464,13 @@ static void ds_hosted_apply_lq(void) {
             statusView == nil || statusView.image == nil);
         if (identityChanged) g_hostedLQHeroHasMinimapPosition[slot] = NO;
         CGFloat minimapX = 0.0, minimapY = 0.0;
-        BOOL freshMinimap = minimapLayout.valid && hero.minimapValid &&
+        BOOL freshMinimap = markerLayout.valid && hero.minimapValid &&
                             minimapView && minimapView.image != nil;
         if (freshMinimap) {
-            minimapX = minimapLayout.markerCenter.x +
-                       hero.minimapX * minimapLayout.scaleX;
-            minimapY = minimapLayout.markerCenter.y +
-                       hero.minimapY * minimapLayout.scaleY;
+            minimapX = markerLayout.markerCenter.x +
+                       hero.minimapX * markerLayout.scaleX;
+            minimapY = markerLayout.markerCenter.y +
+                       hero.minimapY * markerLayout.scaleY;
             freshMinimap = minimapX >= 0.0 && minimapX <= width &&
                            minimapY >= 0.0 && minimapY <= height;
         }
@@ -2358,7 +2482,7 @@ static void ds_hosted_apply_lq(void) {
         }
         // Brief hold only; the reader now reuses the last valid geometry, so a
         // fresh position is normally available on the next frame.
-        BOOL heldMinimap = !freshMinimap &&
+        BOOL heldMinimap = !freshMinimap && !bigMapStateChanged &&
             g_hostedLQHeroHasMinimapPosition[slot] &&
             (g_hostedLQRenderSequence -
                 g_hostedLQHeroMinimapLastSeen[slot]) <= 12;
@@ -2370,6 +2494,16 @@ static void ds_hosted_apply_lq(void) {
         if (!minimapHidden && minimapView) {
             CGFloat minimapIconSize =
                 ds_hosted_lq_minimap_icon_size(height);
+            if (usingBigMap) {
+                CGFloat scaleBoost =
+                    (minimapLayout.valid && minimapLayout.mapWidth > 1.0)
+                        ? MIN(MAX(markerLayout.mapWidth /
+                                      minimapLayout.mapWidth,
+                                  1.5),
+                              2.2)
+                        : 2.0;
+                minimapIconSize *= scaleBoost;
+            }
             minimapView.frame = CGRectMake(
                 minimapX - minimapIconSize * 0.5,
                 minimapY - minimapIconSize * 0.5,
@@ -2506,23 +2640,49 @@ static void ds_hosted_apply_lq(void) {
 
             CGFloat mapX = -1.0;
             CGFloat mapY = -1.0;
-            if (monster && monster->minimapValid && minimapLayout.valid) {
-                mapX = minimapLayout.markerCenter.x +
-                       monster->minimapX * minimapLayout.scaleX;
-                mapY = minimapLayout.markerCenter.y +
-                       monster->minimapY * minimapLayout.scaleY;
+            BOOL monsterUsingBigMap = usingBigMap;
+            DSHostedLQMinimapLayout activeMonsterLayout = markerLayout;
+            if (monster && monster->bigMapActive && !activeMonsterLayout.valid) {
+                activeMonsterLayout = ds_hosted_lq_bigmap_layout(
+                    monster->minimapScreenWidthPx,
+                    monster->minimapScreenHeightPx,
+                    monster->minimapFormCameraViewport,
+                    monster->bigMapWidthPx, monster->bigMapHeightPx,
+                    monster->bigMapCenterXPx, monster->bigMapCenterYPx,
+                    width, height, runtimeMinimapInset);
+                monsterUsingBigMap = activeMonsterLayout.valid;
+            } else if (monster && !monster->bigMapActive &&
+                       !activeMonsterLayout.valid) {
+                activeMonsterLayout = ds_hosted_lq_minimap_layout(
+                    monster->minimapScreenWidthPx,
+                    monster->minimapScreenHeightPx,
+                    monster->minimapFormCameraViewport,
+                    monster->minimapWidthPx, monster->minimapHeightPx,
+                    monster->minimapCenterXPx, monster->minimapCenterYPx,
+                    monster->minimapAnchorYPx, monster->minimapStorePosMode,
+                    monster->minimapRoomType, width, height,
+                    runtimeMinimapInset);
+                monsterUsingBigMap = NO;
             }
-            BOOL mapHidden = !minimapLayout.valid || !monster ||
+            if (monster && monster->minimapValid && activeMonsterLayout.valid) {
+                mapX = activeMonsterLayout.markerCenter.x +
+                       monster->minimapX * activeMonsterLayout.scaleX;
+                mapY = activeMonsterLayout.markerCenter.y +
+                       monster->minimapY * activeMonsterLayout.scaleY;
+            }
+            BOOL mapHidden = !activeMonsterLayout.valid || !monster ||
                 !monster->minimapValid ||
                 mapX < 0.0 || mapX > width || mapY < 0.0 || mapY > height;
             if (mapDot) {
                 if (!mapHidden) {
-                    CGFloat radius = ds_hosted_lq_monster_minimap_large(
-                        monster->configId) ? height / 150.0
-                                           : height / 300.0;
+                    CGFloat radius = monsterUsingBigMap
+                        ? (ds_hosted_lq_monster_minimap_large(monster->configId)
+                               ? height / 75.0 : height / 150.0)
+                        : (ds_hosted_lq_monster_minimap_large(monster->configId)
+                               ? height / 150.0 : height / 300.0);
                     CGPoint point = CGPointMake(mapX, mapY);
                     if (!g_hostedLQMonsterHasMapPosition[slot] ||
-                        configChanged ||
+                        configChanged || bigMapStateChanged ||
                         !CGPointEqualToPoint(
                             g_hostedLQMonsterLastMapPositions[slot], point)) {
                         mapDot.frame = CGRectMake(

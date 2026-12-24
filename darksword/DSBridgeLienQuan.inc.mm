@@ -138,10 +138,13 @@ static const uint64_t kDSLienQuanCUIManagerSingletonMethodInfoRva =
 // Method$Singleton<CBattleSystem>.get_instance()
 static const uint64_t kDSLienQuanCBattleSingletonMethodInfoRva = 0x0D111550ULL;
 static const uint64_t kDSLienQuanCBattleTheMinimapSysOffset = 0x30ULL;
-// dump.cs: CBattleSystem.world_UI_Factor_Small (Vector4, 0xC8).
-// CvtWorld2UISM uses it as a 2x2 matrix over world X/Z.
+// dump.cs: CBattleSystem.world_UI_Factor_Small (Vector4, 0xC8) and
+// world_UI_Factor_Big (Vector4, 0xE8). CvtWorld2UISM / CvtWorld2UIBM use them
+// as 2x2 matrices over world X/Z.
 static const uint64_t kDSLienQuanCBattleWorldUIFactorSmallOffset = 0xC8ULL;
 static const uint64_t kDSLienQuanMinimapTransferOffset = 0x28ULL;
+// dump.cs: MinimapSys.curMapType (EMapType: 1=Mini, 2=Big, 3=Skill) @ 0x40.
+static const uint64_t kDSLienQuanMinimapCurMapTypeOffset = 0x40ULL;
 static const uint64_t kDSLienQuanMinimapOwnerFormOffset = 0x58ULL;
 static const uint64_t kDSLienQuanMinimapMMSizeOffset = 0x08ULL;
 // CUIManager.m_formCamera. UIForm.GetCamera resolves Canvas.worldCamera to this
@@ -224,6 +227,7 @@ static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
 // installs keep their ESP behaviour until the user turns it off).
 static std::atomic<bool> g_dslqShowEnemiesEnabled(true);
 static std::atomic<bool> g_dslqShowSummonerEnabled(true);
+static std::atomic<bool> g_dslqAutoMinimapEnabled(true);
 static bool g_dslqAutoSmiteLoadedDefaults = false;
 static bool g_dslqAutoSmiteWasEnabled = false;
 static uint64_t g_dslqAutoSmitePool = 0;
@@ -283,14 +287,20 @@ typedef struct {
 
 typedef struct {
     bool valid;
+    bool bmValid;
+    int32_t curMapType;
     int32_t roomType;
     float mmPos[2];
     float mmSize[2];
     float mmAnchorPos[2];
+    float bmPos[2];
+    float bmSize[2];
+    float bmAnchorPos[2];
     int32_t storePosMode;
     float screenSize[2];
     float formCameraViewport[4];
     float worldUIFactorSmall[4];
+    float worldUIFactorBig[4];
 } DSLQMinimapGeometry;
 
 typedef struct {
@@ -411,6 +421,7 @@ typedef struct {
     uint64_t battle;
     uint64_t nativeCamera;
     DSLQPinnedSpan camera;
+    DSLQPinnedSpan minimapCurMapType;
     float viewport[4];
     bool viewportValid;
     DSLQMinimapGeometry minimap;
@@ -549,6 +560,7 @@ static void ds_lq_clear_monsters(bool releasePins = true) {
 
 static void ds_lq_release_source_pins(const DSLQLiveRenderSource &source) {
     ds_lq_unpin_span(source.camera);
+    ds_lq_unpin_span(source.minimapCurMapType);
     int count = MIN(MAX(source.enemyCount, 0), kDSLQMaxEnemies);
     for (int i = 0; i < count; i++) {
         ds_lq_release_enemy_pins(source.enemies[i]);
@@ -708,7 +720,8 @@ static uint64_t ds_lq_singleton_instance_from_methodinfo(
 static int ds_lq_attach_sight_sources(DSLQEnemyReadSource sources[5],
                                       int count);
 static uint64_t ds_lq_cbattle_system_instance(void);
-static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out);
+static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out,
+                                        uint64_t *minimapSysOut = nullptr);
 static uint64_t ds_lq_static_fields_from_typeinfo(uint64_t typeInfoRva);
 
 // Flush hooks run before the mapper invalidates its cache. They only revoke the
@@ -1305,6 +1318,16 @@ static void ds_lq_show_summoner_set(bool enabled) {
                                          forKey:kDSHostedShowSummonerEnabledKey];
 }
 
+static bool ds_lq_auto_minimap_enabled(void) {
+    return g_dslqAutoMinimapEnabled.load(std::memory_order_acquire);
+}
+
+static void ds_lq_auto_minimap_set(bool enabled) {
+    g_dslqAutoMinimapEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults setBool:enabled
+                                         forKey:kDSHostedAutoMinimapEnabledKey];
+}
+
 static float ds_lq_camera_zoom_value(void) {
     return g_dslqCamZoomValue.load(std::memory_order_acquire);
 }
@@ -1380,6 +1403,12 @@ static void ds_lq_camera_zoom_tick(CFAbsoluteTime now) {
             ? [defaults boolForKey:kDSHostedShowSummonerEnabledKey] : true;
         g_dslqShowSummonerEnabled.store(showSummoner,
                                         std::memory_order_release);
+        id storedAutoMinimap =
+            [defaults objectForKey:kDSHostedAutoMinimapEnabledKey];
+        bool autoMinimap = storedAutoMinimap
+            ? [defaults boolForKey:kDSHostedAutoMinimapEnabledKey] : true;
+        g_dslqAutoMinimapEnabled.store(autoMinimap,
+                                       std::memory_order_release);
     }
     if (!g_dslqCamZoomLoadedDefaults) {
         g_dslqCamZoomLoadedDefaults = true;
@@ -2000,8 +2029,10 @@ static int32_t ds_lq_game_room_type(int32_t mapType, int32_t levelId) {
     }
 }
 
-static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out) {
+static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out,
+                                        uint64_t *minimapSysOut) {
     if (out) *out = {};
+    if (minimapSysOut) *minimapSysOut = 0;
     if (!out) return false;
     uint64_t battleSystem = ds_lq_cbattle_system_instance();
     uint64_t minimap = battleSystem
@@ -2028,30 +2059,33 @@ static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out) {
     if (!battleSystem || !minimap || !transfer) {
         return false;
     }
+    if (minimapSysOut) *minimapSysOut = minimap;
 
-    // MMSize (+0x08) and MMPos (+0x10) are one contiguous 16-byte block.
-    // Read that block, the live conversion matrix, Unity's current render
-    // resolution, and the optional level identity in one scatter pass.
-    // CMapTransferData +0x08 through mmUGUIAnchorPos (+0x34).
-    float mm[13] = {};
-    float worldUIFactorSmall[4] = {};
+    // CMapTransferData +0x08 through bmUGUIInitAnchorPos (+0x78 + 8 = 0x80):
+    // 30 floats covering both small (mm*) and big (bm*) minimap geometry.
+    // CBattleSystem +0xC8 through world_UI_Factor_Big (+0xE8 + 0x10): 12 floats.
+    float transferData[30] = {};
+    float worldUIFactors[12] = {};
     float screenSize[2] = {};
     float formCameraViewport[4] = {};
+    int32_t curMapType = 1;
     uint8_t levelFields[0x10] = {};
     uint64_t gameSettingsFields = ds_lq_static_fields_from_typeinfo(
         kDSLienQuanGameSettingsTypeInfoRva);
-    DSDebugReadRange ranges[5] = {
+    DSDebugReadRange ranges[6] = {
         { transfer + kDSLienQuanMinimapMMSizeOffset,
-          mm, sizeof(mm), NO },
+          transferData, sizeof(transferData), NO },
         { battleSystem + kDSLienQuanCBattleWorldUIFactorSmallOffset,
-          worldUIFactorSmall, sizeof(worldUIFactorSmall), NO },
+          worldUIFactors, sizeof(worldUIFactors), NO },
         { gameSettingsFields + kDSLienQuanScreenResolutionXOffset,
           screenSize, sizeof(screenSize), NO },
         { nativeFormCamera + kDSLienQuanNativeCameraViewportOffset,
           formCameraViewport, sizeof(formCameraViewport), NO },
+        { minimap + kDSLienQuanMinimapCurMapTypeOffset,
+          &curMapType, sizeof(curMapType), NO },
         {}
     };
-    size_t rangeCount = 4;
+    size_t rangeCount = 5;
     if (levelContext) {
         ranges[rangeCount++] = {
             levelContext + kDSLienQuanLevelContextLevelIdOffset,
@@ -2059,9 +2093,15 @@ static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out) {
         };
     }
     ds_debug_read_list(g_dslqVmMap, ranges, rangeCount);
-    float mmSize[2] = {mm[0], mm[1]};
-    float mmPos[2] = {mm[2], mm[3]};
-    float mmAnchorPos[2] = {mm[11], mm[12]};
+    float mmSize[2] = {transferData[0], transferData[1]};
+    float mmPos[2] = {transferData[2], transferData[3]};
+    float mmAnchorPos[2] = {transferData[11], transferData[12]};
+    // Note: in CMapTransferData, bmFinalScreenPos (+0x58) precedes bmFinalScreenSize (+0x60).
+    float bmPos[2] = {transferData[20], transferData[21]};
+    float bmSize[2] = {transferData[22], transferData[23]};
+    float bmAnchorPos[2] = {transferData[28], transferData[29]};
+    const float *worldUIFactorSmall = worldUIFactors;
+    const float *worldUIFactorBig = worldUIFactors + 8;
     bool screenSizeValid = gameSettingsFields && ranges[2].success &&
         isfinite(screenSize[0]) && isfinite(screenSize[1]) &&
         screenSize[0] >= 640.0f && screenSize[1] >= 320.0f &&
@@ -2095,10 +2135,23 @@ static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out) {
         isfinite(worldUIFactorSmall[2]) &&
         isfinite(worldUIFactorSmall[3]) &&
         mmSize[0] > 0.0f && mmSize[1] > 0.0f;
+    bool bmValid = valuesValid &&
+        isfinite(bmPos[0]) && isfinite(bmPos[1]) &&
+        isfinite(bmSize[0]) && isfinite(bmSize[1]) &&
+        bmSize[0] > 0.0f && bmSize[1] > 0.0f &&
+        isfinite(worldUIFactorBig[0]) &&
+        isfinite(worldUIFactorBig[1]) &&
+        isfinite(worldUIFactorBig[2]) &&
+        isfinite(worldUIFactorBig[3]) &&
+        (fabsf(worldUIFactorBig[0]) + fabsf(worldUIFactorBig[1]) +
+         fabsf(worldUIFactorBig[2]) + fabsf(worldUIFactorBig[3])) > 1e-6f;
+    if (!ranges[4].success || curMapType < 0 || curMapType > 3) {
+        curMapType = 1;
+    }
     bool valid = valuesValid;
     int32_t levelId = 0;
     int32_t levelMapType = 0;
-    bool roomTypeOK = rangeCount == 5 && ranges[4].success;
+    bool roomTypeOK = rangeCount == 6 && ranges[5].success;
     if (roomTypeOK) {
         memcpy(&levelId, levelFields, sizeof(levelId));
         memcpy(&levelMapType,
@@ -2114,18 +2167,60 @@ static bool ds_lq_read_minimap_geometry(DSLQMinimapGeometry *out) {
     if (!valid) return false;
 
     out->valid = true;
+    out->bmValid = bmValid;
+    out->curMapType = curMapType;
     // ESP.h identifies the wide 3v3 prefab from its final screen aspect.
     out->roomType = renderRoomType;
     memcpy(out->mmPos, mmPos, sizeof(out->mmPos));
     memcpy(out->mmSize, mmSize, sizeof(out->mmSize));
     memcpy(out->mmAnchorPos, mmAnchorPos, sizeof(out->mmAnchorPos));
+    memcpy(out->bmPos, bmPos, sizeof(out->bmPos));
+    memcpy(out->bmSize, bmSize, sizeof(out->bmSize));
+    memcpy(out->bmAnchorPos, bmAnchorPos, sizeof(out->bmAnchorPos));
     out->storePosMode = g_dslqStorePosMode;
     memcpy(out->screenSize, screenSize, sizeof(out->screenSize));
     memcpy(out->formCameraViewport, formCameraViewport,
            sizeof(out->formCameraViewport));
     memcpy(out->worldUIFactorSmall, worldUIFactorSmall,
            sizeof(out->worldUIFactorSmall));
+    memcpy(out->worldUIFactorBig, worldUIFactorBig,
+           sizeof(out->worldUIFactorBig));
     return true;
+}
+
+static void ds_lq_pin_minimap_cur_map_type(uint64_t minimapSys) {
+    if (!minimapSys) return;
+    uint64_t address = minimapSys + kDSLienQuanMinimapCurMapTypeOffset;
+    uint64_t mapperEpoch = ds_debug_shmem_epoch();
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    bool ready = g_dslqLiveSource.ready &&
+                 g_dslqLiveSource.pid == (pid_t)g_dslqPid &&
+                 g_dslqLiveSource.vmMap == g_dslqVmMap &&
+                 g_dslqLiveSource.mapperEpoch == mapperEpoch &&
+                 g_dslqLiveSource.matchEpoch == g_dslqMatchEpoch;
+    bool alreadyPinned = ready &&
+                         g_dslqLiveSource.minimapCurMapType.remoteAddress == address &&
+                         g_dslqLiveSource.minimapCurMapType.localFirst != 0;
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+    if (!ready || alreadyPinned) return;
+
+    DSLQPinnedSpan span = {};
+    if (!ds_lq_pin_span(address, sizeof(int32_t), &span)) return;
+    DSLQPinnedSpan old = {};
+    bool installed = false;
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    if (g_dslqLiveSource.ready &&
+        g_dslqLiveSource.pid == (pid_t)g_dslqPid &&
+        g_dslqLiveSource.vmMap == g_dslqVmMap &&
+        g_dslqLiveSource.mapperEpoch == span.mapperEpoch &&
+        g_dslqLiveSource.matchEpoch == g_dslqMatchEpoch) {
+        old = g_dslqLiveSource.minimapCurMapType;
+        g_dslqLiveSource.minimapCurMapType = span;
+        installed = true;
+    }
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+    if (installed) ds_lq_unpin_span(old);
+    else ds_lq_unpin_span(span);
 }
 
 static bool ds_lq_read_store_pos_mode(int32_t *modeOut) {
@@ -2155,17 +2250,19 @@ static void ds_lq_refresh_minimap_geometry(CFAbsoluteTime now) {
         }
     }
 
-    // Always read live minimap geometry (throttled after first valid read)
-    // instead of permanently locking a pre-layout sample at match start.
-    if (g_dslqMinimapCache.valid &&
+    // Always read live minimap geometry (throttled after first valid read
+    // once both small and big map geometry are valid).
+    if (g_dslqMinimapCache.valid && g_dslqMinimapCache.bmValid &&
         now - g_dslqMinimapCandidateSince < 0.25) {
         return;
     }
 
     DSLQMinimapGeometry geometry = {};
-    if (ds_lq_read_minimap_geometry(&geometry)) {
+    uint64_t minimapSys = 0;
+    if (ds_lq_read_minimap_geometry(&geometry, &minimapSys)) {
         g_dslqMinimapCache = geometry;
         g_dslqMinimapCandidateSince = now;
+        ds_lq_pin_minimap_cur_map_type(minimapSys);
     } else if (g_dslqMinimapCache.valid) {
         geometry = g_dslqMinimapCache;
     } else {
@@ -2182,25 +2279,24 @@ static void ds_lq_refresh_minimap_geometry(CFAbsoluteTime now) {
 
 static bool ds_lq_minimap_point(const DSLQMinimapGeometry &map,
                                 float x, float z, int32_t team,
+                                bool useBigMap,
                                 float *widthOut, float *heightOut,
                                 float *dxOut, float *dyOut) {
     if (!map.valid || !widthOut || !heightOut || !dxOut || !dyOut)
         return false;
-    // Exact CvtWorld2UISM calculation from dump.cs RVA 0x5E9AF54.
-    // The overlay marker belongs to the always-visible small minimap. curMapType
-    // can briefly remain Big after the expanded map closes, so it must not
-    // select the big-map conversion data here.
+    // Exact CvtWorld2UISM / CvtWorld2UIBM calculation from dump.cs.
     float screenWidth = map.screenSize[0];
     float screenHeight = map.screenSize[1];
     // Node3D.Ratio() reads UnityEngine.Screen.width/height, not iOS nativeBounds.
     float ratio = MIN(screenWidth / 1136.0f, screenHeight / 640.0f);
-    float sizeX = map.mmSize[0];
-    float sizeY = map.mmSize[1];
-    // Use the live matrix consumed by CBattleSystem.CvtWorld2UISM for every
-    // map. It already contains the current map's scale, rotation and camp
-    // orientation; room-specific world extents are only an approximation.
+    bool big = useBigMap && map.bmValid;
+    float sizeX = big ? map.bmSize[0] : map.mmSize[0];
+    float sizeY = big ? map.bmSize[1] : map.mmSize[1];
+    // Use the live matrix consumed by CBattleSystem.CvtWorld2UISM /
+    // CvtWorld2UIBM for every map. It already contains the current map's
+    // scale, rotation and camp orientation.
     (void)team;
-    const float *factor = map.worldUIFactorSmall;
+    const float *factor = big ? map.worldUIFactorBig : map.worldUIFactorSmall;
     float exactU = x * factor[0] + z * factor[1];
     float exactV = x * factor[2] + z * factor[3];
     float dx = exactU * ratio;
@@ -4234,6 +4330,15 @@ static int ds_lq_copy_projected_monsters(
             source.battle == monsterBattle && source.camera.localFirst) {
             cameraOK = ds_lq_copy_coherent_camera(source.camera, matrices);
             minimap = source.minimap;
+            if (source.minimapCurMapType.localFirst) {
+                int32_t liveMapType = 0;
+                if (ds_lq_copy_pinned_span(source.minimapCurMapType,
+                                           &liveMapType,
+                                           sizeof(liveMapType)) &&
+                    liveMapType >= 0 && liveMapType <= 3) {
+                    minimap.curMapType = liveMapType;
+                }
+            }
             hostCamp = source.hostCamp;
             viewportValid = source.viewportValid;
             memcpy(viewport, source.viewport, sizeof(viewport));
@@ -4247,6 +4352,9 @@ static int ds_lq_copy_projected_monsters(
     }
     if (!projectionOK || hostCamp <= 0) return -1;
     ds_lq_minimap_use_last_good(minimap);
+    bool useBigMap = ds_lq_auto_minimap_enabled() &&
+                     (minimap.curMapType == 2 || minimap.curMapType == 3) &&
+                     minimap.bmValid;
     for (int i = 0; i < sourceCount; i++) {
         const MonsterFrameSample &sample = samples[i];
         DSLQProjectedMonster &projected = out[i];
@@ -4255,10 +4363,14 @@ static int ds_lq_copy_projected_monsters(
         if (!sample.ready || sample.explicitlyHidden) continue;
         projected.hp = sample.hp;
         projected.hpSampleValid = sample.hpSampleValid;
+        float activeMapW = 0.0f;
+        float activeMapH = 0.0f;
         projected.minimapValid = ds_lq_minimap_point(
-            minimap, sample.world[0], sample.world[2], hostCamp,
-            &projected.minimapWidthPx, &projected.minimapHeightPx,
+            minimap, sample.world[0], sample.world[2], hostCamp, useBigMap,
+            &activeMapW, &activeMapH,
             &projected.minimapX, &projected.minimapY);
+        projected.minimapWidthPx = minimap.mmSize[0];
+        projected.minimapHeightPx = minimap.mmSize[1];
         projected.minimapCenterXPx = minimap.mmPos[0];
         projected.minimapCenterYPx = minimap.mmPos[1];
         projected.minimapScreenWidthPx = minimap.screenSize[0];
@@ -4270,6 +4382,13 @@ static int ds_lq_copy_projected_monsters(
                minimap.formCameraViewport,
                sizeof(projected.minimapFormCameraViewport));
         projected.minimapRoomType = minimap.roomType;
+        projected.bigMapActive = useBigMap;
+        projected.bigMapWidthPx = minimap.bmSize[0];
+        projected.bigMapHeightPx = minimap.bmSize[1];
+        projected.bigMapCenterXPx = minimap.bmPos[0];
+        projected.bigMapCenterYPx = minimap.bmPos[1];
+        projected.bigMapAnchorXPx = minimap.bmAnchorPos[0];
+        projected.bigMapAnchorYPx = minimap.bmAnchorPos[1];
         bool elevated = sample.configId == 7010 || sample.configId == 7011 ||
             sample.configId == 49 || sample.configId == 547010 ||
             sample.configId == 547011 || sample.configId == 7012 ||
@@ -4338,6 +4457,15 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
         viewportOK = source.viewportValid;
         memcpy(viewport, source.viewport, sizeof(viewport));
         minimap = source.minimap;
+        if (source.minimapCurMapType.localFirst) {
+            int32_t liveMapType = 0;
+            if (ds_lq_copy_pinned_span(source.minimapCurMapType,
+                                       &liveMapType,
+                                       sizeof(liveMapType)) &&
+                liveMapType >= 0 && liveMapType <= 3) {
+                minimap.curMapType = liveMapType;
+            }
+        }
         hostCamp = source.hostCamp;
         for (int i = 0; i < enemyCount; i++) {
             out[i].configId = source.enemies[i].configId;
@@ -4523,13 +4651,20 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
         g_dslqProjectionFrameCache.hostCamp = hostCamp;
         g_dslqProjectionFrameCache.valid = true;
     }
+    bool useBigMap = ds_lq_auto_minimap_enabled() &&
+                     (minimap.curMapType == 2 || minimap.curMapType == 3) &&
+                     minimap.bmValid;
     for (int i = 0; i < enemyCount; i++) {
         if (dead[i]) continue;
         if (!positionReadOK[i] || !locationValid[i]) continue;
+        float activeMapW = 0.0f;
+        float activeMapH = 0.0f;
         out[i].minimapValid = ds_lq_minimap_point(
             minimap, worldPositions[i][0], worldPositions[i][2], hostCamp,
-            &out[i].minimapWidthPx, &out[i].minimapHeightPx,
+            useBigMap, &activeMapW, &activeMapH,
             &out[i].minimapX, &out[i].minimapY);
+        out[i].minimapWidthPx = minimap.mmSize[0];
+        out[i].minimapHeightPx = minimap.mmSize[1];
         out[i].minimapCenterXPx = minimap.mmPos[0];
         out[i].minimapCenterYPx = minimap.mmPos[1];
         out[i].minimapScreenWidthPx = minimap.screenSize[0];
@@ -4541,6 +4676,13 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                minimap.formCameraViewport,
                sizeof(out[i].minimapFormCameraViewport));
         out[i].minimapRoomType = minimap.roomType;
+        out[i].bigMapActive = useBigMap;
+        out[i].bigMapWidthPx = minimap.bmSize[0];
+        out[i].bigMapHeightPx = minimap.bmSize[1];
+        out[i].bigMapCenterXPx = minimap.bmPos[0];
+        out[i].bigMapCenterYPx = minimap.bmPos[1];
+        out[i].bigMapAnchorXPx = minimap.bmAnchorPos[0];
+        out[i].bigMapAnchorYPx = minimap.bmAnchorPos[1];
         if (!cameraValid) continue;
         out[i].inSight = sightSampleValid[i] && sightVisible[i];
         float u = 0.0f;
