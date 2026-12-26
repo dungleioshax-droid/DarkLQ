@@ -4168,6 +4168,7 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
 static bool ds_lq_enqueue_frame_sync_cmd(uint64_t framework,
                                          uint32_t playerId,
                                          uint64_t typeInfoRva,
+                                         uint8_t cmdType,
                                          const void *tailPayload,
                                          size_t tailLen) {
     if (!tailPayload || tailLen == 0 || tailLen > 0x20 || !playerId)
@@ -4319,6 +4320,17 @@ static bool ds_lq_enqueue_frame_sync_cmd(uint64_t framework,
     memcpy(payload, &priority, sizeof(priority));
     memcpy(payload + 0x10, &targetClassId, sizeof(targetClassId));
     memcpy(payload + 0x14, &playerId, sizeof(playerId));
+    // MsgFrameSyncCmd header fields relative to message + 0x18:
+    //   +0x30 (0x18): bActiveAction = 1
+    //   +0x31 (0x19): bUseCSSync    = 1
+    //   +0x3C (0x24): cmdType       = FrameCSSYNCCommandClass id (1=Obj, 2=Dir, 3=Pos)
+    //   +0x48 (0x30): isCSSync      = 1
+    if (cmdType != 0) {
+        payload[0x18] = 1;
+        payload[0x19] = 1;
+        payload[0x24] = cmdType;
+        payload[0x30] = 1;
+    }
     memcpy(payload + 0x34, tailPayload, tailLen);
     bool objectReady = holderRef &&
         (!convertedDonor || ds_lq_write_verified(
@@ -5028,7 +5040,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         } dirTail = { (int16_t)deg, 0, 5, verified.skillId, 0, {0, 0, 0} };
         sent = ds_lq_enqueue_frame_sync_cmd(
             framework, hostPlayerId,
-            kDSLienQuanMsgUseDirectionalSkillTypeInfoRva,
+            kDSLienQuanMsgUseDirectionalSkillTypeInfoRva, 2,
             &dirTail, sizeof(dirTail));
     } else if (verified.rangeAppointType == 2) {
         // SkillRangeAppointType.Pos -> MsgUsePositionSkillCommand
@@ -5045,7 +5057,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         };
         sent = ds_lq_enqueue_frame_sync_cmd(
             framework, hostPlayerId,
-            kDSLienQuanMsgUsePositionSkillTypeInfoRva,
+            kDSLienQuanMsgUsePositionSkillTypeInfoRva, 3,
             &posTail, sizeof(posTail));
     } else {
         // SkillRangeAppointType.Auto (0) or Target (1):
@@ -5060,7 +5072,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         } objTail = { confirmed.objectId, 5, verified.skillId, 0, {0, 0, 0} };
         sent = ds_lq_enqueue_frame_sync_cmd(
             framework, hostPlayerId,
-            kDSLienQuanMsgUseObjectiveSkillTypeInfoRva,
+            kDSLienQuanMsgUseObjectiveSkillTypeInfoRva, 1,
             &objTail, sizeof(objTail));
         if (!sent) {
             sent = ds_lq_enqueue_skill_message(
