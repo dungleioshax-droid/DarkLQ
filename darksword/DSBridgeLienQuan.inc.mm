@@ -260,6 +260,15 @@ static bool g_dslqAutoExecuteLoadedDefaults = false;
 static uint64_t g_dslqAutoExecuteHostActor = 0;
 static uint32_t g_dslqAutoExecuteHostPlayerId = 0;
 static CFAbsoluteTime g_dslqAutoExecuteLastEnqueue = 0;
+static std::atomic<bool> g_dslqAutoArcticOrbEnabled(false);
+static std::atomic<float> g_dslqAutoArcticOrbHpPct(
+    kDSHostedAutoArcticOrbHpDefault);
+static bool g_dslqAutoArcticOrbLoadedDefaults = false;
+static uint64_t g_dslqAutoArcticOrbHostActor = 0;
+static uint32_t g_dslqAutoArcticOrbHostPlayerId = 0;
+static CFAbsoluteTime g_dslqAutoArcticOrbLastEnqueue = 0;
+static int32_t g_dslqAutoArcticOrbLastHostHp = 0;
+static CFAbsoluteTime g_dslqAutoArcticOrbLastDamagedAt = 0;
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
@@ -1324,6 +1333,11 @@ static void ds_lq_reset_runtime_cache(void) {
     g_dslqAutoExecuteHostActor = 0;
     g_dslqAutoExecuteHostPlayerId = 0;
     g_dslqAutoExecuteLastEnqueue = 0;
+    g_dslqAutoArcticOrbHostActor = 0;
+    g_dslqAutoArcticOrbHostPlayerId = 0;
+    g_dslqAutoArcticOrbLastEnqueue = 0;
+    g_dslqAutoArcticOrbLastHostHp = 0;
+    g_dslqAutoArcticOrbLastDamagedAt = 0;
     g_dslqCachedViewportValid = false;
     memset(g_dslqCachedViewport, 0, sizeof(g_dslqCachedViewport));
     g_dslqRosterLocked = false;
@@ -1444,6 +1458,18 @@ static void ds_lq_auto_execute_set(bool enabled) {
     g_dslqAutoExecuteEnabled.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults
         setBool:enabled forKey:kDSHostedAutoExecuteEnabledKey];
+}
+
+static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct) {
+    if (!isfinite(hpPct)) hpPct = kDSHostedAutoArcticOrbHpDefault;
+    hpPct = fminf(fmaxf(hpPct, kDSHostedAutoArcticOrbHpMin),
+                  kDSHostedAutoArcticOrbHpMax);
+    g_dslqAutoArcticOrbEnabled.store(enabled, std::memory_order_release);
+    g_dslqAutoArcticOrbHpPct.store(hpPct, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults
+        setBool:enabled forKey:kDSHostedAutoArcticOrbEnabledKey];
+    [NSUserDefaults.standardUserDefaults
+        setDouble:(double)hpPct forKey:kDSHostedAutoArcticOrbHpPctKey];
 }
 
 static bool ds_lq_aim_elsu_enabled(void) {
@@ -4847,6 +4873,254 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     }
 }
 
+static bool ds_lq_read_arctic_orb_state(uint64_t hostActor,
+                                        int32_t *slotTypeOut,
+                                        int32_t *skillIdOut) {
+    if (slotTypeOut) *slotTypeOut = 0;
+    if (skillIdOut) *skillIdOut = 0;
+    if (!slotTypeOut || !skillIdOut || !ds_lq_valid(hostActor)) return false;
+
+    static const uint16_t kArcticOrbEquipId = 1242; // Quả Cầu Băng Sương
+    int32_t orbSlotType = -1;
+    uint64_t equipComp = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootEquipComponentOffset);
+    if (!ds_lq_valid(equipComp)) return false;
+
+    uint64_t equipsArray = ds_lq_read_ptr(
+        equipComp + kDSLienQuanLEquipInfosOffset);
+    int32_t equipCount = 0;
+    uint64_t arrayLen = 0;
+    if (!ds_lq_valid(equipsArray) ||
+        !ds_lq_read(equipComp + kDSLienQuanLEquipCountOffset,
+                    &equipCount, sizeof(equipCount)) ||
+        !ds_lq_read(equipsArray + kDSLienQuanManagedArrayLengthOffset,
+                    &arrayLen, sizeof(arrayLen)) ||
+        equipCount <= 0 || equipCount > 64 || arrayLen > 64) {
+        return false;
+    }
+    int32_t limit = MIN(MIN(equipCount, (int32_t)arrayLen), 6);
+    uint8_t rawEquips[6 * 0x0C] = {};
+    if (limit <= 0 ||
+        !ds_lq_read(equipsArray + kDSLienQuanManagedArrayDataOffset,
+                    rawEquips, (size_t)limit * 0x0C)) {
+        return false;
+    }
+    uint16_t equipIds[6] = {};
+    bool ownsOrb = false;
+    for (int32_t i = 0; i < limit; i++) {
+        memcpy(&equipIds[i], rawEquips + (size_t)i * 0x0C, sizeof(uint16_t));
+        if (equipIds[i] == kArcticOrbEquipId) ownsOrb = true;
+    }
+    if (!ownsOrb) return false;
+
+    // Resolve active-equipment SkillSlotType from m_EnabledActiveSkillEquipIndexInGridMap.
+    uint64_t activeMap = ds_lq_read_ptr(
+        equipComp + kDSLienQuanLEquipEnabledActiveMapOffset);
+    if (ds_lq_valid(activeMap)) {
+        uint64_t entriesArr = ds_lq_read_ptr(activeMap + 0x18ULL);
+        int32_t mapCount = 0;
+        uint64_t entriesLen = 0;
+        if (ds_lq_valid(entriesArr) &&
+            ds_lq_read(activeMap + 0x20ULL, &mapCount, sizeof(mapCount)) &&
+            ds_lq_read(entriesArr + kDSLienQuanManagedArrayLengthOffset,
+                       &entriesLen, sizeof(entriesLen)) &&
+            mapCount > 0 && mapCount <= 16 && entriesLen <= 32) {
+            int32_t entryLimit = MIN(MIN(mapCount, (int32_t)entriesLen), 8);
+            struct {
+                int32_t hashCode;
+                int32_t next;
+                int32_t key;
+                int32_t value;
+            } mapEntries[8] = {};
+            if (ds_lq_read(entriesArr + kDSLienQuanManagedArrayDataOffset,
+                           mapEntries,
+                           (size_t)entryLimit * sizeof(mapEntries[0]))) {
+                for (int32_t e = 0; e < entryLimit; e++) {
+                    if (mapEntries[e].hashCode < 0) continue;
+                    int32_t st = mapEntries[e].key;
+                    int32_t gridIdx = mapEntries[e].value;
+                    if (st < 6 || st > 15 || gridIdx < 0 || gridIdx >= limit)
+                        continue;
+                    if (equipIds[gridIdx] == kArcticOrbEquipId) {
+                        orbSlotType = st;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (orbSlotType < 0) orbSlotType = 7; // SLOT_SKILL_7 fallback
+
+    uint64_t skillControl = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootSkillControlOffset);
+    uint64_t slotArray = ds_lq_valid(skillControl)
+        ? ds_lq_read_ptr(skillControl + kDSLienQuanSkillSlotArrayOffset) : 0;
+    if (!ds_lq_valid(slotArray)) return false;
+    struct {
+        uint64_t count;
+        uint64_t slots[kDSLienQuanSkillSlotCount];
+    } snap = {};
+    if (!ds_lq_read(slotArray + kDSLienQuanManagedArrayLengthOffset,
+                    &snap, sizeof(snap))) {
+        return false;
+    }
+    size_t slotCount = (size_t)MIN(snap.count,
+                                   (uint64_t)kDSLienQuanSkillSlotCount);
+    for (size_t j = 0; j < slotCount; j++) {
+        uint64_t slot = snap.slots[j];
+        if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
+        int32_t st = -1;
+        if (!ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset, &st, sizeof(st)) ||
+            st != orbSlotType) continue;
+        DSLQLQCrypticInt32 cooldown = {};
+        if (!ds_lq_read(slot + kDSLienQuanSkillSlotCooldownOffset,
+                        &cooldown, sizeof(cooldown)) ||
+            ds_lq_cryptic_int32_value(cooldown) != 0) {
+            return false;
+        }
+        uint64_t skill = ds_lq_read_ptr(
+            slot + kDSLienQuanLogicSkillSlotSkillOffset);
+        int32_t skillId = 0;
+        if (!ds_lq_valid(skill) ||
+            !ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
+                        &skillId, sizeof(skillId)) ||
+            skillId <= 0) {
+            return false;
+        }
+        *slotTypeOut = orbSlotType;
+        *skillIdOut = skillId;
+        return true;
+    }
+    return false;
+}
+
+static void ds_lq_auto_arctic_orb_tick(CFAbsoluteTime now, uint64_t framework,
+                                       uint64_t hostActor,
+                                       uint32_t hostPlayerId) {
+    if (!g_dslqAutoArcticOrbLoadedDefaults) {
+        g_dslqAutoArcticOrbLoadedDefaults = true;
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        bool enabled = [defaults boolForKey:kDSHostedAutoArcticOrbEnabledKey];
+        id storedHp = [defaults objectForKey:kDSHostedAutoArcticOrbHpPctKey];
+        float hpPct = storedHp ? (float)[storedHp doubleValue]
+                               : kDSHostedAutoArcticOrbHpDefault;
+        if (!isfinite(hpPct)) hpPct = kDSHostedAutoArcticOrbHpDefault;
+        hpPct = fminf(fmaxf(hpPct, kDSHostedAutoArcticOrbHpMin),
+                      kDSHostedAutoArcticOrbHpMax);
+        g_dslqAutoArcticOrbEnabled.store(enabled, std::memory_order_release);
+        g_dslqAutoArcticOrbHpPct.store(hpPct, std::memory_order_release);
+    }
+    if (!g_dslqAutoArcticOrbEnabled.load(std::memory_order_acquire)) return;
+    if (!framework || !hostActor || !hostPlayerId ||
+        now - g_dslqAutoArcticOrbLastEnqueue < 1.0) return;
+
+    if (hostActor != g_dslqAutoArcticOrbHostActor ||
+        hostPlayerId != g_dslqAutoArcticOrbHostPlayerId) {
+        g_dslqAutoArcticOrbHostActor = hostActor;
+        g_dslqAutoArcticOrbHostPlayerId = hostPlayerId;
+        g_dslqAutoArcticOrbLastEnqueue = 0;
+        g_dslqAutoArcticOrbLastHostHp = 0;
+        g_dslqAutoArcticOrbLastDamagedAt = 0;
+    }
+
+    // Confirm host is alive and read current / max HP.
+    uint64_t hostControl = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootControlOffset);
+    int32_t hostBehavior = 0;
+    if (hostControl &&
+        ds_lq_read(hostControl + kDSLienQuanObjWrapperBehaviorOffset,
+                   &hostBehavior, sizeof(hostBehavior)) &&
+        (hostBehavior == 1 || hostBehavior == 27)) {
+        g_dslqAutoArcticOrbLastHostHp = 0;
+        return;
+    }
+
+    uint64_t hostValue = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootValueComponentOffset);
+    DSLQLQCrypticInt32 rawHostHp = {};
+    if (!ds_lq_valid(hostValue) ||
+        !ds_lq_read(hostValue + kDSLienQuanCrypticHpOffset,
+                    &rawHostHp, sizeof(rawHostHp))) {
+        return;
+    }
+    int32_t hostHp = ds_lq_cryptic_int32_value(rawHostHp);
+    if (hostHp <= 0) {
+        g_dslqAutoArcticOrbLastHostHp = 0;
+        return;
+    }
+    if (g_dslqAutoArcticOrbLastHostHp > 0 &&
+        hostHp < g_dslqAutoArcticOrbLastHostHp) {
+        g_dslqAutoArcticOrbLastDamagedAt = now;
+    }
+    g_dslqAutoArcticOrbLastHostHp = hostHp;
+
+    uint64_t hostLinker = ds_lq_find_host_actor_linker(hostActor);
+    uint64_t hostLinkerVal = ds_lq_valid(hostLinker)
+        ? ds_lq_read_ptr(hostLinker + kDSLienQuanActorLinkerValueComponentOffset)
+        : 0;
+    int32_t hostMaxHp = 0;
+    if (!ds_lq_valid(hostLinkerVal) ||
+        !ds_lq_read(hostLinkerVal + kDSLienQuanValueLinkerHpTotalOffset,
+                    &hostMaxHp, sizeof(hostMaxHp)) ||
+        hostMaxHp <= 0) {
+        return;
+    }
+
+    float hpPct = ((float)hostHp * 100.0f) / (float)hostMaxHp;
+    float threshold = g_dslqAutoArcticOrbHpPct.load(std::memory_order_acquire);
+    if (hpPct > threshold) return;
+
+    // Avoid wasting Arctic Orb while safely recalling with no enemies around:
+    // require recent damage (within 2.0s) OR an alive enemy hero within 12m.
+    bool inDanger = (now - g_dslqAutoArcticOrbLastDamagedAt) <= 2.0;
+    if (!inDanger) {
+        DSLienQuanVInt3 hostLocation = {};
+        if (ds_lq_read_actor_location(hostActor, &hostLocation)) {
+            uint64_t mapperEpoch = ds_debug_shmem_epoch();
+            os_unfair_lock_lock(&g_dslqLiveSourceLock);
+            const DSLQLiveRenderSource &source = g_dslqLiveSource;
+            if (source.ready && source.mapperEpoch == mapperEpoch &&
+                source.matchEpoch == g_dslqMatchEpoch) {
+                int count = MIN(MAX(source.enemyCount, 0), kDSLQMaxEnemies);
+                for (int i = 0; i < count; i++) {
+                    const DSLQEnemyReadSource &enemy = source.enemies[i];
+                    int32_t behavior = 0;
+                    if (enemy.behavior.localFirst &&
+                        ds_lq_copy_pinned_span(enemy.behavior, &behavior,
+                                               sizeof(behavior)) &&
+                        (behavior == 1 || behavior == 27)) continue;
+                    DSLQActorMotion motion = {};
+                    if (!ds_lq_copy_coherent_motion(enemy.motion, &motion) ||
+                        !ds_lq_location_valid(&motion.location)) continue;
+                    int64_t dx = (int64_t)motion.location.x - hostLocation.x;
+                    int64_t dz = (int64_t)motion.location.z - hostLocation.z;
+                    if (dx * dx + dz * dz <= 12000LL * 12000LL) {
+                        inDanger = true;
+                        break;
+                    }
+                }
+            }
+            os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+        }
+    }
+    if (!inDanger) return;
+
+    int32_t orbSlotType = 0;
+    int32_t orbSkillId = 0;
+    if (!ds_lq_read_arctic_orb_state(hostActor, &orbSlotType, &orbSkillId))
+        return;
+
+    uint32_t hostObjectId = 0;
+    if (!ds_lq_read(hostActor + kDSLienQuanActorRootObjectIdOffset,
+                    &hostObjectId, sizeof(hostObjectId)) || !hostObjectId)
+        return;
+
+    if (ds_lq_enqueue_skill_message(framework, hostPlayerId, hostObjectId,
+                                    orbSkillId, orbSlotType)) {
+        g_dslqAutoArcticOrbLastEnqueue = now;
+    }
+}
+
 static void ds_lq_auto_smite_tick(CFAbsoluteTime now, uint64_t framework,
                                   uint64_t hostActor,
                                   uint32_t hostPlayerId) {
@@ -6746,6 +7020,7 @@ static void ds_lq_tick(void) {
         ? framework : g_dslqCachedFramework;
     ds_lq_auto_smite_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
     ds_lq_auto_execute_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
+    ds_lq_auto_arctic_orb_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
     ds_lq_aim_elsu_tick(now, hostActor);
 }
 

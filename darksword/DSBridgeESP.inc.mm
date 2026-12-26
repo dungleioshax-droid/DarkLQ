@@ -750,6 +750,7 @@ static void ds_lq_camera_zoom_set(bool enabled, float value);
 static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static void ds_lq_auto_execute_set(bool enabled);
+static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
 enum : int32_t {
@@ -775,6 +776,13 @@ static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
     @"lq_auto_smite_objectives_only";
 static NSString * const kDSHostedAutoExecuteEnabledKey = @"lq_auto_execute_enabled";
+static NSString * const kDSHostedAutoArcticOrbEnabledKey =
+    @"lq_auto_arctic_orb_enabled";
+static NSString * const kDSHostedAutoArcticOrbHpPctKey =
+    @"lq_auto_arctic_orb_hp_pct";
+static const float kDSHostedAutoArcticOrbHpMin = 5.0f;
+static const float kDSHostedAutoArcticOrbHpMax = 80.0f;
+static const float kDSHostedAutoArcticOrbHpDefault = 30.0f;
 static NSString * const kDSHostedAimElsuEnabledKey = @"lq_aim_elsu_enabled";
 static NSString * const kDSHostedAimElsuTargetModeKey =
     @"lq_aim_elsu_target_mode";
