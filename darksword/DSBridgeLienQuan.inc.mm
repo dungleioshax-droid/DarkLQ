@@ -125,12 +125,7 @@ static const uint64_t kDSLienQuanVisualSkillIdOffset = 0x18ULL;
 // NucleusDrive.Share.MsgRequestUseSkillTarget_TypeInfo and the
 // ClassObjPool<MsgRequestUseSkillTarget>.Get() MethodInfo for that type.
 static const uint64_t kDSLienQuanMsgUseSkillTargetTypeInfoRva = 0x0D0C3638ULL;
-static const uint64_t kDSLienQuanMsgUseDirectionalSkillTypeInfoRva = 0x0D0C38A0ULL;
-static const uint64_t kDSLienQuanMsgUseObjectiveSkillTypeInfoRva = 0x0D0C38D0ULL;
-static const uint64_t kDSLienQuanMsgUsePositionSkillTypeInfoRva = 0x0D0C38E0ULL;
-// dump.cs: ResSkillCfgInfo.dwRangeAppointType @ 0xEC, iRangeRadius @ 0xF4,
-// iMaxAttackDistance @ 0x10C.
-static const uint64_t kDSLienQuanResSkillCfgRangeAppointTypeOffset = 0xECULL;
+// dump.cs: ResSkillCfgInfo.iRangeRadius @ 0xF4, iMaxAttackDistance @ 0x10C.
 static const uint64_t kDSLienQuanResSkillCfgRangeRadiusOffset = 0xF4ULL;
 static const uint64_t kDSLienQuanResSkillCfgMaxAttackDistanceOffset = 0x10CULL;
 static const uint64_t kDSLienQuanMsgUseSkillTargetPoolGetMethodInfoRva =
@@ -265,9 +260,6 @@ static bool g_dslqAutoExecuteLoadedDefaults = false;
 static uint64_t g_dslqAutoExecuteHostActor = 0;
 static uint32_t g_dslqAutoExecuteHostPlayerId = 0;
 static CFAbsoluteTime g_dslqAutoExecuteLastEnqueue = 0;
-static uint64_t g_dslqAutoExecuteCmdClass = 0;
-static uint64_t g_dslqAutoExecuteCmdPool = 0;
-static int32_t g_dslqAutoExecuteCmdClassId = 0;
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
@@ -1332,9 +1324,6 @@ static void ds_lq_reset_runtime_cache(void) {
     g_dslqAutoExecuteHostActor = 0;
     g_dslqAutoExecuteHostPlayerId = 0;
     g_dslqAutoExecuteLastEnqueue = 0;
-    g_dslqAutoExecuteCmdClass = 0;
-    g_dslqAutoExecuteCmdPool = 0;
-    g_dslqAutoExecuteCmdClassId = 0;
     g_dslqCachedViewportValid = false;
     memset(g_dslqCachedViewport, 0, sizeof(g_dslqCachedViewport));
     g_dslqRosterLocked = false;
@@ -4198,231 +4187,6 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
     return true;
 }
 
-static bool ds_lq_enqueue_frame_sync_cmd(uint64_t framework,
-                                         uint32_t playerId,
-                                         uint64_t typeInfoRva,
-                                         uint8_t cmdType,
-                                         const void *tailPayload,
-                                         size_t tailLen) {
-    if (!tailPayload || tailLen == 0 || tailLen > 0x20 || !playerId)
-        return false;
-    uint64_t targetClass = ds_lq_read_ptr(ds_lq_addr(typeInfoRva));
-    if (!targetClass) return false;
-    uint64_t hostLogic = ds_lq_read_ptr(
-        framework + kDSLienQuanKyriosHostLogicOffset);
-    uint32_t livePlayerId = 0;
-    if (!hostLogic ||
-        !ds_lq_read(hostLogic + kDSLienQuanHostPlayerIdOffset,
-                    &livePlayerId, sizeof(livePlayerId)) ||
-        livePlayerId != playerId)
-        return false;
-
-    if (targetClass != g_dslqAutoExecuteCmdClass) {
-        g_dslqAutoExecuteCmdClass = targetClass;
-        g_dslqAutoExecuteCmdPool = 0;
-        g_dslqAutoExecuteCmdClassId = 0;
-    }
-
-    uint64_t targetPool = 0;
-    uint64_t sourcePool = 0;
-    uint64_t sourceList = 0;
-    DSLQManagedListState sourceState = {};
-    uint64_t sourceSlot = 0;
-    uint64_t message = 0;
-    bool convertedDonor = false;
-    for (int attempt = 0; attempt < 2 && !targetPool; attempt++) {
-        uint64_t candidatePool = g_dslqAutoExecuteCmdPool;
-        int32_t candidateClassId = g_dslqAutoExecuteCmdClassId;
-        if (!candidatePool) {
-            candidatePool = ds_lq_find_message_pool(
-                targetClass, &candidateClassId,
-                typeInfoRva == kDSLienQuanMsgUseSkillTargetTypeInfoRva);
-            if (!candidatePool) return false;
-        }
-        uint64_t candidateList = ds_lq_read_ptr(candidatePool + 0x08);
-        DSLQManagedListState candidateState = {};
-        if (ds_lq_read_managed_list(candidateList, &candidateState)) {
-            targetPool = candidatePool;
-            g_dslqAutoExecuteCmdPool = candidatePool;
-            g_dslqAutoExecuteCmdClassId = candidateClassId;
-            if (candidateState.size <= 0) break;
-            uint64_t candidateSlot = candidateState.items +
-                kDSLienQuanManagedArrayDataOffset +
-                (uint64_t)(candidateState.size - 1) * sizeof(uint64_t);
-            uint64_t candidate = ds_lq_read_ptr(candidateSlot);
-            if (candidate && ds_lq_read_ptr(candidate) == targetClass) {
-                message = candidate;
-                sourcePool = candidatePool;
-                sourceList = candidateList;
-                sourceState = candidateState;
-                sourceSlot = candidateSlot;
-                break;
-            }
-            targetPool = 0;
-        }
-        g_dslqAutoExecuteCmdPool = 0;
-        g_dslqAutoExecuteCmdClassId = 0;
-    }
-    if (!targetPool) return false;
-
-    uint64_t oldMessageClass = targetClass;
-    if (!message) {
-        DSLQSmiteMessageDonor donor = {};
-        if (!ds_lq_find_smite_message_donor(targetClass, targetPool, &donor))
-            return false;
-        sourcePool = donor.pool;
-        sourceList = ds_lq_read_ptr(sourcePool + 0x08);
-        if (!ds_lq_read_managed_list(sourceList, &sourceState) ||
-            sourceState.size <= 0) return false;
-        sourceSlot = sourceState.items + kDSLienQuanManagedArrayDataOffset +
-            (uint64_t)(sourceState.size - 1) * sizeof(uint64_t);
-        message = ds_lq_read_ptr(sourceSlot);
-        oldMessageClass = message ? ds_lq_read_ptr(message) : 0;
-        if (message != donor.message || oldMessageClass != donor.messageClass)
-            return false;
-        convertedDonor = true;
-    }
-
-    uint64_t adapter = ds_lq_read_ptr(framework + 0x20);
-    uint64_t pipe = adapter ? ds_lq_read_ptr(adapter + 0x10) : 0;
-    uint64_t frame = pipe ? ds_lq_read_ptr(pipe + 0x08) : 0;
-    uint64_t frameList = frame ? ds_lq_read_ptr(frame + 0x30) : 0;
-    DSLQManagedListState frameState = {};
-    if (!ds_lq_read_managed_list(frameList, &frameState) ||
-        frameState.size < 0 || (uint64_t)frameState.size >= frameState.capacity)
-        return false;
-
-    const size_t payloadLen = 0x34 + tailLen;
-    uint32_t oldUsingSeq = 0;
-    uint64_t oldHolderRef = 0;
-    uint32_t oldReqSeq = 0;
-    uint8_t oldPayload[0x54] = {};
-    int32_t targetClassId = g_dslqAutoExecuteCmdClassId;
-    if (targetClassId <= 0 ||
-        !ds_lq_read(message + 0x08, &oldUsingSeq, sizeof(oldUsingSeq)) ||
-        !ds_lq_read(message + 0x10, &oldHolderRef, sizeof(oldHolderRef)) ||
-        !ds_lq_read(targetPool + 0x10, &oldReqSeq, sizeof(oldReqSeq)) ||
-        !ds_lq_read(message + 0x18, oldPayload, payloadLen) ||
-        ds_lq_read_ptr(message) != oldMessageClass ||
-        !ds_lq_managed_list_unchanged(sourceState) ||
-        ds_lq_read_ptr(sourceSlot) != message ||
-        !ds_lq_managed_list_unchanged(frameState) ||
-        ds_lq_read_ptr(pipe + 0x08) != frame) return false;
-
-    uint64_t holderRef = ds_lq_read_ptr(targetPool + 0x18);
-    uint32_t nextSeq = oldReqSeq + 1;
-    if (!nextSeq) nextSeq = 1;
-    uint64_t oldSourceMetadata = ds_lq_list_metadata(
-        sourceState.size, sourceState.version);
-    uint64_t newSourceMetadata = ds_lq_list_metadata(
-        sourceState.size - 1, sourceState.version + 1);
-    bool sourceRemoved = ds_lq_write_verified(sourceList + 0x10,
-                                              &newSourceMetadata,
-                                              sizeof(newSourceMetadata));
-    if (!sourceRemoved) {
-        uint64_t observedMetadata = 0;
-        if (!ds_lq_read(sourceList + 0x10, &observedMetadata,
-                        sizeof(observedMetadata)) ||
-            observedMetadata != newSourceMetadata) return false;
-    }
-
-    auto rollbackSource = [&]() {
-        DSLQManagedListState current = {};
-        if (!ds_lq_read_managed_list(sourceList, &current) ||
-            current.items != sourceState.items ||
-            current.size != sourceState.size - 1 ||
-            current.version != sourceState.version + 1 ||
-            ds_lq_read_ptr(sourceSlot) != message) return;
-        ds_debug_write_bytes(g_dslqVmMap, message,
-                             &oldMessageClass, sizeof(oldMessageClass));
-        ds_debug_write_bytes(g_dslqVmMap, message + 0x18,
-                             oldPayload, payloadLen);
-        ds_debug_write_bytes(g_dslqVmMap, message + 0x08,
-                             &oldUsingSeq, sizeof(oldUsingSeq));
-        ds_debug_write_bytes(g_dslqVmMap, message + 0x10,
-                             &oldHolderRef, sizeof(oldHolderRef));
-        ds_debug_write_bytes(g_dslqVmMap, targetPool + 0x10,
-                             &oldReqSeq, sizeof(oldReqSeq));
-        ds_debug_write_bytes(g_dslqVmMap, sourceList + 0x10,
-                             &oldSourceMetadata, sizeof(oldSourceMetadata));
-    };
-
-    uint8_t payload[0x54] = {};
-    memcpy(payload, oldPayload, 0x10);
-    int32_t priority = 1;
-    memcpy(payload, &priority, sizeof(priority));
-    memcpy(payload + 0x10, &targetClassId, sizeof(targetClassId));
-    memcpy(payload + 0x14, &playerId, sizeof(playerId));
-    // MsgFrameSyncCmd header fields relative to message + 0x18:
-    //   +0x30 (0x18): bActiveAction = 1
-    //   +0x31 (0x19): bUseCSSync    = 1
-    //   +0x3C (0x24): cmdType       = FrameCSSYNCCommandClass id (1=Obj, 2=Dir, 3=Pos)
-    //   +0x48 (0x30): isCSSync      = 1
-    if (cmdType != 0) {
-        payload[0x18] = 1;
-        payload[0x19] = 1;
-        payload[0x24] = cmdType;
-        payload[0x30] = 1;
-    }
-    memcpy(payload + 0x34, tailPayload, tailLen);
-    bool objectReady = holderRef &&
-        (!convertedDonor || ds_lq_write_verified(
-            message, &targetClass, sizeof(targetClass))) &&
-        ds_lq_write_verified(targetPool + 0x10,
-                             &nextSeq, sizeof(nextSeq)) &&
-        ds_lq_write_verified(message + 0x08, &nextSeq, sizeof(nextSeq)) &&
-        ds_lq_write_verified(message + 0x10, &holderRef, sizeof(holderRef)) &&
-        ds_lq_write_verified(message + 0x18, payload, payloadLen);
-    if (!objectReady || !ds_lq_managed_list_unchanged(frameState) ||
-        ds_lq_read_ptr(pipe + 0x08) != frame) {
-        rollbackSource();
-        return false;
-    }
-
-    uint64_t frameSlot = frameState.items +
-        kDSLienQuanManagedArrayDataOffset +
-        (uint64_t)frameState.size * sizeof(uint64_t);
-    uint64_t newFrameMetadata = ds_lq_list_metadata(
-        frameState.size + 1, frameState.version + 1);
-    bool slotReady = ds_lq_write_verified(frameSlot, &message,
-                                          sizeof(message));
-    if (!slotReady) {
-        uint64_t observedMessage = 0;
-        slotReady = ds_lq_read(frameSlot, &observedMessage,
-                               sizeof(observedMessage)) &&
-                    observedMessage == message;
-    }
-    if (!slotReady) {
-        rollbackSource();
-        return false;
-    }
-    bool published = ds_lq_write_verified(frameList + 0x10,
-                                          &newFrameMetadata,
-                                          sizeof(newFrameMetadata));
-    if (!published) {
-        uint64_t observedMetadata = 0;
-        bool metadataRead = ds_lq_read(frameList + 0x10,
-                                      &observedMetadata,
-                                      sizeof(observedMetadata));
-        if (metadataRead && observedMetadata == newFrameMetadata) {
-            published = true;
-        } else if (metadataRead && observedMetadata ==
-                   ds_lq_list_metadata(frameState.size,
-                                       frameState.version)) {
-            uint64_t zero = 0;
-            ds_debug_write_bytes(g_dslqVmMap, frameSlot,
-                                 &zero, sizeof(zero));
-            rollbackSource();
-            return false;
-        } else {
-            return true;
-        }
-    }
-    uint64_t zero = 0;
-    ds_debug_write_bytes(g_dslqVmMap, sourceSlot, &zero, sizeof(zero));
-    return true;
-}
-
 static bool ds_lq_enqueue_smite_message(uint64_t framework,
                                         uint32_t playerId,
                                         uint32_t targetId,
@@ -4833,7 +4597,6 @@ static void ds_lq_aim_elsu_tick(CFAbsoluteTime now, uint64_t hostActor) {
 
 typedef struct {
     int32_t skillId;
-    uint32_t rangeAppointType;
     int32_t rangeMm;
 } DSLQExecuteState;
 
@@ -4863,13 +4626,10 @@ static bool ds_lq_read_execute_state(uint64_t hostActor,
         skillId <= 0 || !ds_lq_skill_is_execute(skill, skillId))
         return false;
 
-    uint32_t rangeAppointType = 0;
     int32_t rangeRadius = 0;
     int32_t maxAtkDist = 0;
     uint64_t cfg = ds_lq_read_ptr(skill + kDSLienQuanSkillCfgDataOffset);
     if (ds_lq_valid(cfg)) {
-        (void)ds_lq_read(cfg + kDSLienQuanResSkillCfgRangeAppointTypeOffset,
-                         &rangeAppointType, sizeof(rangeAppointType));
         (void)ds_lq_read(cfg + kDSLienQuanResSkillCfgRangeRadiusOffset,
                          &rangeRadius, sizeof(rangeRadius));
         (void)ds_lq_read(cfg + kDSLienQuanResSkillCfgMaxAttackDistanceOffset,
@@ -4902,7 +4662,6 @@ static bool ds_lq_read_execute_state(uint64_t hostActor,
         }
     }
     out->skillId = skillId;
-    out->rangeAppointType = rangeAppointType;
     out->rangeMm = rangeMm;
     return true;
 }
@@ -4985,9 +4744,6 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         g_dslqAutoExecuteHostActor = hostActor;
         g_dslqAutoExecuteHostPlayerId = hostPlayerId;
         g_dslqAutoExecuteLastEnqueue = 0;
-        g_dslqAutoExecuteCmdClass = 0;
-        g_dslqAutoExecuteCmdPool = 0;
-        g_dslqAutoExecuteCmdClassId = 0;
     }
 
     // Preload MsgRequestUseSkillTarget pool (same proven EnginePipe path as
@@ -5085,55 +4841,6 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     if (!sent && targetId != confirmed.objectId) {
         sent = ds_lq_enqueue_skill_message(
             framework, hostPlayerId, confirmed.objectId, verified.skillId, 5);
-    }
-    if (!sent) {
-        if (verified.rangeAppointType == 3) {
-            float dx = (float)((int64_t)confirmed.location.x - hostLocation.x);
-            float dz = (float)((int64_t)confirmed.location.z - hostLocation.z);
-            int32_t deg = (int32_t)llroundf(
-                atan2f(dz, dx) * (180.0f / (float)M_PI));
-            deg = ((deg % 360) + 360) % 360;
-            struct {
-                int16_t degree;
-                int16_t pad;
-                int32_t slotType;
-                int32_t skillId;
-                uint8_t isTouchUse;
-                uint8_t pad2[3];
-            } dirTail = { (int16_t)deg, 0, 5, verified.skillId, 0, {0, 0, 0} };
-            sent = ds_lq_enqueue_frame_sync_cmd(
-                framework, hostPlayerId,
-                kDSLienQuanMsgUseDirectionalSkillTypeInfoRva, 2,
-                &dirTail, sizeof(dirTail));
-        } else if (verified.rangeAppointType == 2) {
-            struct {
-                int32_t posX;
-                int32_t posY;
-                int32_t slotType;
-                int32_t skillId;
-                uint8_t isTouchUse;
-                uint8_t pad[3];
-            } posTail = {
-                confirmed.location.x, confirmed.location.z,
-                5, verified.skillId, 0, {0, 0, 0}
-            };
-            sent = ds_lq_enqueue_frame_sync_cmd(
-                framework, hostPlayerId,
-                kDSLienQuanMsgUsePositionSkillTypeInfoRva, 3,
-                &posTail, sizeof(posTail));
-        } else {
-            struct {
-                uint32_t objectId;
-                int32_t slotType;
-                int32_t skillId;
-                uint8_t useAdvanceSelect;
-                uint8_t pad[3];
-            } objTail = { confirmed.objectId, 5, verified.skillId, 0, {0, 0, 0} };
-            sent = ds_lq_enqueue_frame_sync_cmd(
-                framework, hostPlayerId,
-                kDSLienQuanMsgUseObjectiveSkillTypeInfoRva, 1,
-                &objTail, sizeof(objTail));
-        }
     }
     if (sent) {
         g_dslqAutoExecuteLastEnqueue = now;
