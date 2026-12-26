@@ -105,6 +105,17 @@ static const uint64_t kDSLienQuanVisualSkillSlotInfoDataOffset = 0x18ULL;
 static const uint64_t kDSLienQuanSkillStateDataDamageOffset = 0x00ULL;
 static const uint64_t kDSLienQuanVisualSkillSlotTypeOffset = 0x80ULL;
 static const uint64_t kDSLienQuanVisualSkillSlotSkillOffset = 0xB8ULL;
+// dump.cs: Assets.Scripts.GameLogic.SkillSlot.skillIndicator @ 0xC0.
+static const uint64_t kDSLienQuanVisualSkillSlotIndicatorOffset = 0xC0ULL;
+// dump.cs: SkillControlIndicator:
+//   useSkillPosition @ 0x2C, useSkillDirection @ 0x38, bSkillBtnDrag @ 0x110.
+static const uint64_t kDSLienQuanIndicatorUseSkillPosOffset = 0x2CULL;
+static const uint64_t kDSLienQuanIndicatorUseSkillDirOffset = 0x38ULL;
+static const uint64_t kDSLienQuanIndicatorBtnDragOffset = 0x110ULL;
+// dump.cs: LSkillComponent.chargeSkillContext @ 0x158 (inline ChargingSkillContext):
+//   isCharging @ +0x00, chargingTime @ +0x0C, skillSlot @ +0x20.
+static const uint64_t kDSLienQuanChargeSkillContextOffset = 0x158ULL;
+static const uint32_t kDSLienQuanHeroIdElsu = 196U;
 static const uint64_t kDSLienQuanVisualSkillIdOffset = 0x18ULL;
 // NucleusDrive.Share.MsgRequestUseSkillTarget_TypeInfo and the
 // ClassObjPool<MsgRequestUseSkillTarget>.Get() MethodInfo for that type.
@@ -236,6 +247,8 @@ static float g_dslqCamZoomExtraWritten = NAN;
 static float g_dslqCamZoomExtraContribution = 0.0f;
 static std::atomic<bool> g_dslqAutoSmiteEnabled(false);
 static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
+static std::atomic<bool> g_dslqAimElsuEnabled(false);
+static bool g_dslqAimElsuLoadedDefaults = false;
 
 // "Hiện Địch" master switch for the hosted overlay (on by default so older
 // installs keep their ESP behaviour until the user turns it off).
@@ -1368,6 +1381,16 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled) {
     g_dslqAutoSmiteObjectivesOnly.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults
         setBool:enabled forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
+}
+
+static bool ds_lq_aim_elsu_enabled(void) {
+    return g_dslqAimElsuEnabled.load(std::memory_order_acquire);
+}
+
+static void ds_lq_aim_elsu_set(bool enabled) {
+    g_dslqAimElsuEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults
+        setBool:enabled forKey:kDSHostedAimElsuEnabledKey];
 }
 
 // Pure atomic read — safe from the display-link/main-thread render callback.
@@ -4020,6 +4043,305 @@ static bool ds_lq_enqueue_smite_message(uint64_t framework,
                                        skillId, 5);
 }
 
+typedef struct {
+    uint64_t actor;
+    float pos[3];
+    float vel[3];
+    CFAbsoluteTime timestamp;
+    bool valid;
+} DSLQAimElsuEnemyTrack;
+
+static DSLQAimElsuEnemyTrack g_dslqAimElsuTracks[kDSLQMaxEnemies] = {};
+static uint64_t g_dslqAimElsuCachedHostActor = 0;
+static uint32_t g_dslqAimElsuCachedHeroId = 0;
+static uint64_t g_dslqAimElsuCachedIndicator2 = 0;
+static CFAbsoluteTime g_dslqAimElsuNextIndicatorLookup = 0;
+
+static uint64_t ds_lq_find_host_skill2_indicator(uint64_t hostActor) {
+    uint64_t hostLinker = ds_lq_find_host_actor_linker(hostActor);
+    if (!ds_lq_valid(hostLinker)) return 0;
+    uint64_t visualSkillControl = ds_lq_read_ptr(
+        hostLinker + kDSLienQuanActorLinkerSkillControlOffset);
+    uint64_t visualSlotArray = ds_lq_valid(visualSkillControl)
+        ? ds_lq_read_ptr(visualSkillControl +
+                         kDSLienQuanVisualSkillSlotArrayOffset)
+        : 0;
+    if (!ds_lq_valid(visualSlotArray)) return 0;
+    struct {
+        uint64_t count;
+        uint64_t slots[kDSLienQuanSkillSlotCount];
+    } snap = {};
+    if (!ds_lq_read(visualSlotArray + kDSLienQuanManagedArrayLengthOffset,
+                    &snap, sizeof(snap))) {
+        return 0;
+    }
+    size_t count = (size_t)MIN(snap.count,
+                               (uint64_t)kDSLienQuanSkillSlotCount);
+    for (size_t j = 0; j < count; j++) {
+        uint64_t slot = snap.slots[j];
+        if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
+        int32_t st = -1;
+        if (ds_lq_read(slot + kDSLienQuanVisualSkillSlotTypeOffset,
+                       &st, sizeof(st)) && st == 2) {
+            uint64_t indicator = ds_lq_read_ptr(
+                slot + kDSLienQuanVisualSkillSlotIndicatorOffset);
+            if (ds_lq_valid(indicator)) return indicator;
+        }
+    }
+    return 0;
+}
+
+// Quadratic intercept prediction for Elsu S2 (no-hook).
+static void ds_lq_aim_elsu_predict(const float myPos[3],
+                                   const float enemyPos[3],
+                                   const float enemyVel[3],
+                                   float bulletSpeed,
+                                   float predictedOut[3]) {
+    float rx = enemyPos[0] - myPos[0];
+    float rz = enemyPos[2] - myPos[2];
+    float vx = enemyVel[0];
+    float vz = enemyVel[2];
+    float a = (vx * vx + vz * vz) - (bulletSpeed * bulletSpeed);
+    float b = 2.0f * (rx * vx + rz * vz);
+    float c = rx * rx + rz * rz;
+    float t = 0.0f;
+    const float eps = 1e-5f;
+    if (fabsf(a) < eps) {
+        if (fabsf(b) > eps) {
+            t = -c / b;
+            if (t < 0.0f) t = 0.0f;
+        }
+    } else {
+        float disc = b * b - 4.0f * a * c;
+        if (disc >= 0.0f) {
+            float s = sqrtf(disc);
+            float t1 = (-b + s) / (2.0f * a);
+            float t2 = (-b - s) / (2.0f * a);
+            if (t1 > 0.0f && t2 > 0.0f) t = MIN(t1, t2);
+            else if (t1 > 0.0f) t = t1;
+            else if (t2 > 0.0f) t = t2;
+        }
+    }
+    // Clamp lead time to Elsu S2 max flight duration (~0.55s).
+    t = fminf(fmaxf(t, 0.0f), 0.55f);
+    predictedOut[0] = enemyPos[0] + vx * t;
+    predictedOut[1] = myPos[1];
+    predictedOut[2] = enemyPos[2] + vz * t;
+}
+
+static void ds_lq_aim_elsu_tick(CFAbsoluteTime now, uint64_t hostActor) {
+    if (!g_dslqAimElsuLoadedDefaults) {
+        g_dslqAimElsuLoadedDefaults = true;
+        bool enabled = [NSUserDefaults.standardUserDefaults
+            boolForKey:kDSHostedAimElsuEnabledKey];
+        g_dslqAimElsuEnabled.store(enabled, std::memory_order_release);
+    }
+    if (!ds_lq_aim_elsu_enabled() || !ds_lq_valid(hostActor)) return;
+
+    if (hostActor != g_dslqAimElsuCachedHostActor) {
+        g_dslqAimElsuCachedHostActor = hostActor;
+        g_dslqAimElsuCachedHeroId = 0;
+        g_dslqAimElsuCachedIndicator2 = 0;
+        g_dslqAimElsuNextIndicatorLookup = 0;
+        memset(g_dslqAimElsuTracks, 0, sizeof(g_dslqAimElsuTracks));
+        DSLienQuanActorMeta meta = {};
+        if (ds_lq_read(hostActor + kDSLienQuanActorRootMetaOffset,
+                       &meta, sizeof(meta))) {
+            g_dslqAimElsuCachedHeroId = meta.configId;
+        }
+    }
+    if (g_dslqAimElsuCachedHeroId != kDSLienQuanHeroIdElsu) return;
+
+    if (!ds_lq_valid(g_dslqAimElsuCachedIndicator2) &&
+        now >= g_dslqAimElsuNextIndicatorLookup) {
+        g_dslqAimElsuNextIndicatorLookup = now + 0.5;
+        g_dslqAimElsuCachedIndicator2 =
+            ds_lq_find_host_skill2_indicator(hostActor);
+    }
+    uint64_t indicator = g_dslqAimElsuCachedIndicator2;
+    if (!ds_lq_valid(indicator)) return;
+
+    // Check if the player is actively holding/charging Elsu S2.
+    uint8_t isDragging = 0;
+    float currentAimDir[3] = {};
+    bool dragReadOK =
+        ds_lq_read(indicator + kDSLienQuanIndicatorBtnDragOffset,
+                   &isDragging, sizeof(isDragging));
+    (void)ds_lq_read(indicator + kDSLienQuanIndicatorUseSkillDirOffset,
+                     currentAimDir, sizeof(currentAimDir));
+
+    bool isChargingS2 = false;
+    float maxRange = 25.0f;
+    uint64_t skillControl = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootSkillControlOffset);
+    if (ds_lq_valid(skillControl)) {
+        struct {
+            uint8_t isCharging;
+            uint8_t pad0[11];
+            uint32_t chargingTime;
+            uint8_t pad1[16];
+            int32_t skillSlot;
+        } chargeCtx = {};
+        if (ds_lq_read(skillControl + kDSLienQuanChargeSkillContextOffset,
+                       &chargeCtx, sizeof(chargeCtx))) {
+            if (chargeCtx.isCharging && chargeCtx.skillSlot == 2) {
+                isChargingS2 = true;
+                uint32_t ct = MIN(chargeCtx.chargingTime, 2000U);
+                // Keep range at least 25m while aiming so lock-on is instant
+                // as the laser narrows, or use live charged range + margin.
+                float liveRange = (9000.0f + (float)ct * 8.0f) / 1000.0f;
+                maxRange = MAX(liveRange + 3.0f, 16.0f);
+                maxRange = MIN(maxRange, 25.5f);
+            }
+        }
+    }
+
+    // Read host world position.
+    DSLQActorMotion hostMotion = {};
+    if (!ds_lq_read(hostActor + kDSLienQuanActorRootLocationOffset,
+                    &hostMotion, sizeof(hostMotion)) ||
+        !ds_lq_location_valid(&hostMotion.location)) {
+        return;
+    }
+    float myPos[3] = {};
+    ds_lq_location_with_forward(hostMotion.location, hostMotion.forward,
+                                true, myPos);
+
+    // Sample all alive enemies from pinned shared memory & update velocity tracks.
+    uint64_t mapperEpoch = ds_debug_shmem_epoch();
+    int enemyCount = 0;
+    uint64_t enemyActors[kDSLQMaxEnemies] = {};
+    float enemyPositions[kDSLQMaxEnemies][3] = {};
+    int32_t enemyHp[kDSLQMaxEnemies] = {};
+    bool enemyAlive[kDSLQMaxEnemies] = {};
+
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    const DSLQLiveRenderSource &source = g_dslqLiveSource;
+    if (source.ready && source.mapperEpoch == mapperEpoch &&
+        source.matchEpoch == g_dslqMatchEpoch) {
+        enemyCount = MIN(MAX(source.enemyCount, 0), kDSLQMaxEnemies);
+        for (int i = 0; i < enemyCount; i++) {
+            enemyActors[i] = source.enemies[i].actor;
+            int32_t behavior = 0;
+            bool behOK = source.enemies[i].behavior.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].behavior,
+                                       &behavior, sizeof(behavior));
+            if (behOK && (behavior == 1 || behavior == 27)) continue;
+            DSLQActorMotion m = {};
+            if (!ds_lq_copy_coherent_motion(source.enemies[i].motion, &m) ||
+                !ds_lq_location_valid(&m.location)) {
+                continue;
+            }
+            ds_lq_location_with_forward(m.location, m.forward, true,
+                                        enemyPositions[i]);
+            DSLQLQCrypticInt32 rawHp = {};
+            if (source.enemies[i].health.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].health,
+                                       &rawHp, sizeof(rawHp))) {
+                enemyHp[i] = ds_lq_cryptic_int32_value(rawHp);
+            }
+            if (enemyHp[i] <= 0) continue;
+            enemyAlive[i] = true;
+        }
+    }
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+
+    // Update smooth velocity estimate for every alive enemy (even before
+    // pressing S2 so velocity is already warm the instant S2 is pressed).
+    for (int i = 0; i < enemyCount; i++) {
+        DSLQAimElsuEnemyTrack &tr = g_dslqAimElsuTracks[i];
+        if (!enemyAlive[i]) {
+            tr.valid = false;
+            continue;
+        }
+        if (tr.valid && tr.actor == enemyActors[i]) {
+            double dt = now - tr.timestamp;
+            if (dt > 0.008 && dt < 0.35) {
+                float vx = (enemyPositions[i][0] - tr.pos[0]) / (float)dt;
+                float vz = (enemyPositions[i][2] - tr.pos[2]) / (float)dt;
+                float spd = sqrtf(vx * vx + vz * vz);
+                if (spd > 14.0f) {
+                    // Teleport / flash discontinuity: snap velocity to 0.
+                    vx = 0.0f;
+                    vz = 0.0f;
+                } else if (spd < 0.35f) {
+                    vx = 0.0f;
+                    vz = 0.0f;
+                }
+                tr.vel[0] = tr.vel[0] * 0.45f + vx * 0.55f;
+                tr.vel[1] = 0.0f;
+                tr.vel[2] = tr.vel[2] * 0.45f + vz * 0.55f;
+                memcpy(tr.pos, enemyPositions[i], sizeof(tr.pos));
+                tr.timestamp = now;
+            } else if (dt >= 0.35) {
+                tr.vel[0] = tr.vel[1] = tr.vel[2] = 0.0f;
+                memcpy(tr.pos, enemyPositions[i], sizeof(tr.pos));
+                tr.timestamp = now;
+            }
+        } else {
+            tr.actor = enemyActors[i];
+            memcpy(tr.pos, enemyPositions[i], sizeof(tr.pos));
+            tr.vel[0] = tr.vel[1] = tr.vel[2] = 0.0f;
+            tr.timestamp = now;
+            tr.valid = true;
+        }
+    }
+
+    // Only write aim direction/position while player is dragging or charging S2.
+    if ((!dragReadOK || !isDragging) && !isChargingS2) return;
+
+    float aimLen = sqrtf(currentAimDir[0] * currentAimDir[0] +
+                         currentAimDir[2] * currentAimDir[2]);
+    bool hasAimDir = isfinite(aimLen) && aimLen > 0.1f;
+    float aimNx = hasAimDir ? currentAimDir[0] / aimLen : 0.0f;
+    float aimNz = hasAimDir ? currentAimDir[2] / aimLen : 0.0f;
+
+    int bestIdx = -1;
+    float bestScore = FLT_MAX;
+    for (int i = 0; i < enemyCount; i++) {
+        if (!enemyAlive[i] || !g_dslqAimElsuTracks[i].valid) continue;
+        float dx = enemyPositions[i][0] - myPos[0];
+        float dz = enemyPositions[i][2] - myPos[2];
+        float dist = sqrtf(dx * dx + dz * dz);
+        if (dist < 0.5f || dist > maxRange) continue;
+        // Prefer targets aligned with player's current aim cone, breaking ties
+        // by distance and low HP.
+        float anglePenalty = 0.0f;
+        if (hasAimDir) {
+            float dot = (dx / dist) * aimNx + (dz / dist) * aimNz;
+            dot = fminf(fmaxf(dot, -1.0f), 1.0f);
+            anglePenalty = (1.0f - dot) * 30.0f;
+        }
+        float score = anglePenalty + dist * 0.5f +
+                      fminf((float)enemyHp[i] / 10000.0f, 2.0f);
+        if (score < bestScore) {
+            bestScore = score;
+            bestIdx = i;
+        }
+    }
+    if (bestIdx < 0) return;
+
+    // Elsu S2 bullet speed: 25.0m / 0.44s = 56.818 m/s.
+    const float bulletSpeed = 25.0f / 0.44f;
+    float predicted[3] = {};
+    ds_lq_aim_elsu_predict(myPos, enemyPositions[bestIdx],
+                           g_dslqAimElsuTracks[bestIdx].vel,
+                           bulletSpeed, predicted);
+    float dirX = predicted[0] - myPos[0];
+    float dirZ = predicted[2] - myPos[2];
+    float dirLen = sqrtf(dirX * dirX + dirZ * dirZ);
+    if (!isfinite(dirLen) || dirLen < 0.05f) return;
+    float aimDir[3] = { dirX / dirLen, 0.0f, dirZ / dirLen };
+
+    // No-hook kernel write directly into SkillControlIndicator!
+    (void)ds_debug_write_bytes(
+        g_dslqVmMap, indicator + kDSLienQuanIndicatorUseSkillDirOffset,
+        aimDir, sizeof(aimDir));
+    (void)ds_debug_write_bytes(
+        g_dslqVmMap, indicator + kDSLienQuanIndicatorUseSkillPosOffset,
+        predicted, sizeof(predicted));
+}
+
 static void ds_lq_auto_smite_tick(CFAbsoluteTime now, uint64_t framework,
                                   uint64_t hostActor,
                                   uint32_t hostPlayerId) {
@@ -5847,6 +6169,7 @@ static void ds_lq_tick(void) {
     uint64_t autoSmiteFramework = framework
         ? framework : g_dslqCachedFramework;
     ds_lq_auto_smite_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
+    ds_lq_aim_elsu_tick(now, hostActor);
 }
 
 static uint64_t ds_lq_static_fields_from_typeinfo(uint64_t typeInfoRva) {
