@@ -3465,7 +3465,8 @@ static bool ds_lq_skill_is_execute(uint64_t skill, int32_t skillId) {
 }
 
 static bool ds_lq_host_has_fenrir(uint64_t hostActor) {
-    uint64_t equip = ds_lq_read_ptr(hostActor + 0x328);
+    uint64_t equip = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootEquipComponentOffset);
     uint64_t equips = equip ? ds_lq_read_ptr(equip + 0x48) : 0;
     int32_t count = 0;
     uint64_t length = 0;
@@ -4902,9 +4903,21 @@ typedef struct {
     DSLienQuanVInt3 location;
 } DSLQExecuteTarget;
 
+static int64_t ds_lq_execute_damage(int32_t hp, int32_t maxHp, bool hasFenrir) {
+    if (hp <= 0 || maxHp <= hp) return 0;
+    // Execute (Bộc Phá, 80108): 16% of target's missing HP as true damage.
+    // With Fenrir's Tooth (Nanh Fenrir, equipId 1138) on targets < 50% HP: +30%.
+    int64_t dmg = ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
+    if (hasFenrir && (int64_t)hp * 2LL < (int64_t)maxHp) {
+        dmg = (dmg * 13LL + 9LL) / 10LL;
+    }
+    return dmg;
+}
+
 static bool ds_lq_execute_target_still_valid(
     uint64_t actor, const DSLienQuanVInt3 &hostLocation,
-    int32_t maxHp, int32_t rangeMm, DSLQExecuteTarget *out) {
+    int32_t maxHp, int32_t rangeMm, bool hasFenrir,
+    DSLQExecuteTarget *out) {
     if (out) *out = {};
     if (!actor || maxHp <= 0) return false;
     DSLienQuanActorMeta meta = {};
@@ -4933,8 +4946,7 @@ static bool ds_lq_execute_target_still_valid(
          (behavior == 1 || behavior == 27))) return false;
     int32_t hp = ds_lq_cryptic_int32_value(rawHp);
     if (hp <= 0 || hp >= maxHp) return false;
-    // Execute (Bộc Phá, 80108): 16% of target's missing HP as true damage.
-    int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
+    int64_t executeDamage = ds_lq_execute_damage(hp, maxHp, hasFenrir);
     int64_t dx = (int64_t)location.x - hostLocation.x;
     int64_t dz = (int64_t)location.z - hostLocation.z;
     int64_t rangeSq = (int64_t)rangeMm * (int64_t)rangeMm;
@@ -5023,6 +5035,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                    &hostBehavior, sizeof(hostBehavior)) &&
         (hostBehavior == 1 || hostBehavior == 27)) return;
 
+    bool hasFenrir = ds_lq_host_has_fenrir(hostActor);
     int64_t rangeSq = (int64_t)execState.rangeMm * (int64_t)execState.rangeMm;
     uint64_t selectedActor = 0;
     int32_t selectedHp = INT32_MAX;
@@ -5030,7 +5043,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     int32_t dbgClosestDist = 99999;
     int32_t dbgClosestHp = 0;
     int32_t dbgClosestMaxHp = 0;
-    int dbgNoMaxHp = 0;
+    int32_t dbgClosestDmg = 0;
     uint64_t mapperEpoch = ds_debug_shmem_epoch();
     os_unfair_lock_lock(&g_dslqLiveSourceLock);
     const DSLQLiveRenderSource &source = g_dslqLiveSource;
@@ -5057,18 +5070,17 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                 ds_lq_copy_pinned_span(enemy.health, &rawHp, sizeof(rawHp));
             bool hasMax = enemy.maxHealth.localFirst &&
                 ds_lq_copy_pinned_span(enemy.maxHealth, &maxHp, sizeof(maxHp));
-            if (!hasMax) dbgNoMaxHp++;
             int32_t hp = hasHp ? ds_lq_cryptic_int32_value(rawHp) : 0;
+            int64_t executeDamage = ds_lq_execute_damage(hp, maxHp, hasFenrir);
             if (distMm < dbgClosestDist) {
                 dbgClosestDist = distMm;
                 dbgClosestHp = hp;
                 dbgClosestMaxHp = maxHp;
+                dbgClosestDmg = (int32_t)executeDamage;
             }
             if (distSq > rangeSq) continue;
             if (!hasHp || !hasMax) continue;
             if (hp <= 0 || maxHp <= hp) continue;
-            int64_t executeDamage =
-                ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
             if (hp > executeDamage) continue;
             if (hp < selectedHp) {
                 selectedActor = enemy.actor;
@@ -5079,11 +5091,10 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     }
     os_unfair_lock_unlock(&g_dslqLiveSourceLock);
     if (!selectedActor) {
-        ds_lq_auto_execute_set_dbg("BP:RDY id=%d a=%u d=%d/%d hp=%d/%d nm=%d s=%u",
-                                   execState.skillId, execState.rangeAppointType,
-                                   dbgClosestDist, execState.rangeMm,
-                                   dbgClosestHp, dbgClosestMaxHp, dbgNoMaxHp,
-                                   g_dslqAutoExecuteSentCount);
+        ds_lq_auto_execute_set_dbg("BP:RDY f=%d d=%d hp=%d/%d dmg=%d s=%u",
+                                   hasFenrir ? 1 : 0, dbgClosestDist,
+                                   dbgClosestHp, dbgClosestMaxHp,
+                                   dbgClosestDmg, g_dslqAutoExecuteSentCount);
         return;
     }
 
@@ -5093,7 +5104,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         !ds_lq_read_actor_location(hostActor, &hostLocation) ||
         !ds_lq_execute_target_still_valid(selectedActor, hostLocation,
                                           selectedMaxHp, verified.rangeMm,
-                                          &confirmed)) {
+                                          hasFenrir, &confirmed)) {
         ds_lq_auto_execute_set_dbg("BP:RECHK_FAIL hp=%d/%d",
                                    selectedHp, selectedMaxHp);
         return;
