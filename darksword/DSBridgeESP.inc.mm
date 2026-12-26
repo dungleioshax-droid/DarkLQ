@@ -750,6 +750,7 @@ static void ds_lq_camera_zoom_set(bool enabled, float value);
 static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static void ds_lq_auto_execute_set(bool enabled);
+static void ds_lq_auto_execute_debug_status(char *buf, size_t len);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
 enum : int32_t {

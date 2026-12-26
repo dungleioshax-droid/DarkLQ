@@ -921,6 +921,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     float lvl = [UIDevice currentDevice].batteryLevel;
     if (lvl < 0) lvl = 1.0f;
     self.batteryLabel.text = [NSString stringWithFormat:@"%0.0f%%", lvl * 100.0];
+    if (self.sloganLabel && self.btnAutoExecute.on) {
+        char dbg[96] = {};
+        ds_lq_auto_execute_debug_status(dbg, sizeof(dbg));
+        if (dbg[0] != '\0') {
+            self.sloganLabel.text = [NSString stringWithUTF8String:dbg];
+        }
+    }
 }
 
 - (void)contactTapped {

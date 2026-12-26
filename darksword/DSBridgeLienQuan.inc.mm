@@ -268,6 +268,27 @@ static CFAbsoluteTime g_dslqAutoExecuteLastEnqueue = 0;
 static uint64_t g_dslqAutoExecuteCmdClass = 0;
 static uint64_t g_dslqAutoExecuteCmdPool = 0;
 static int32_t g_dslqAutoExecuteCmdClassId = 0;
+static os_unfair_lock g_dslqAutoExecuteDbgLock = OS_UNFAIR_LOCK_INIT;
+static char g_dslqAutoExecuteDbg[96] = "BP:INIT";
+static uint32_t g_dslqAutoExecuteSentCount = 0;
+
+static void ds_lq_auto_execute_set_dbg(const char *fmt, ...) {
+    char tmp[96] = {};
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(tmp, sizeof(tmp), fmt, ap);
+    va_end(ap);
+    os_unfair_lock_lock(&g_dslqAutoExecuteDbgLock);
+    memcpy(g_dslqAutoExecuteDbg, tmp, sizeof(g_dslqAutoExecuteDbg));
+    os_unfair_lock_unlock(&g_dslqAutoExecuteDbgLock);
+}
+
+static void ds_lq_auto_execute_debug_status(char *buf, size_t len) {
+    if (!buf || len == 0) return;
+    os_unfair_lock_lock(&g_dslqAutoExecuteDbgLock);
+    strlcpy(buf, g_dslqAutoExecuteDbg, len);
+    os_unfair_lock_unlock(&g_dslqAutoExecuteDbgLock);
+}
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
@@ -4962,8 +4983,36 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
 
     DSLQExecuteState execState = {};
     DSLienQuanVInt3 hostLocation = {};
-    if (!ds_lq_read_execute_state(hostActor, false, &execState) ||
-        !ds_lq_read_actor_location(hostActor, &hostLocation)) return;
+    if (!ds_lq_read_execute_state(hostActor, false, &execState)) {
+        // Capture raw slot 5 metadata for diagnosis when execute isn't ready.
+        uint64_t sc = ds_lq_read_ptr(
+            hostActor + kDSLienQuanActorRootSkillControlOffset);
+        uint64_t slots = sc ? ds_lq_read_ptr(
+            sc + kDSLienQuanSkillSlotArrayOffset) : 0;
+        uint64_t s5 = ds_lq_managed_array_object(slots, 5);
+        int32_t st = -1, sid = 0, cdVal = -1;
+        uint8_t btype = 0;
+        if (s5) {
+            (void)ds_lq_read(s5 + kDSLienQuanSkillSlotTypeOffset, &st, sizeof(st));
+            DSLQLQCrypticInt32 cd = {};
+            if (ds_lq_read(s5 + kDSLienQuanSkillSlotCooldownOffset, &cd, sizeof(cd)))
+                cdVal = ds_lq_cryptic_int32_value(cd);
+            uint64_t sk = ds_lq_read_ptr(s5 + kDSLienQuanLogicSkillSlotSkillOffset);
+            if (sk) {
+                (void)ds_lq_read(sk + kDSLienQuanLogicSkillIdOffset, &sid, sizeof(sid));
+                uint64_t cfg = ds_lq_read_ptr(sk + kDSLienQuanSkillCfgDataOffset);
+                if (ds_lq_valid(cfg))
+                    (void)ds_lq_read(cfg + kDSLienQuanResSkillCfgTypeOffset, &btype, sizeof(btype));
+            }
+        }
+        ds_lq_auto_execute_set_dbg("BP:WAIT s=%d id=%d t=%u cd=%d",
+                                   st, sid, (unsigned)btype, cdVal);
+        return;
+    }
+    if (!ds_lq_read_actor_location(hostActor, &hostLocation)) {
+        ds_lq_auto_execute_set_dbg("BP:NOLOC");
+        return;
+    }
 
     // Confirm host is alive.
     uint64_t hostControl = ds_lq_read_ptr(
@@ -4978,6 +5027,10 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     uint64_t selectedActor = 0;
     int32_t selectedHp = INT32_MAX;
     int32_t selectedMaxHp = 0;
+    int32_t dbgClosestDist = 99999;
+    int32_t dbgClosestHp = 0;
+    int32_t dbgClosestMaxHp = 0;
+    int dbgNoMaxHp = 0;
     uint64_t mapperEpoch = ds_debug_shmem_epoch();
     os_unfair_lock_lock(&g_dslqLiveSourceLock);
     const DSLQLiveRenderSource &source = g_dslqLiveSource;
@@ -4996,14 +5049,23 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                 !ds_lq_location_valid(&motion.location)) continue;
             int64_t dx = (int64_t)motion.location.x - hostLocation.x;
             int64_t dz = (int64_t)motion.location.z - hostLocation.z;
-            if (dx * dx + dz * dz > rangeSq) continue;
+            int64_t distSq = dx * dx + dz * dz;
+            int32_t distMm = (int32_t)sqrt((double)distSq);
             DSLQLQCrypticInt32 rawHp = {};
             int32_t maxHp = 0;
-            if (!enemy.health.localFirst || !enemy.maxHealth.localFirst ||
-                !ds_lq_copy_pinned_span(enemy.health, &rawHp, sizeof(rawHp)) ||
-                !ds_lq_copy_pinned_span(enemy.maxHealth, &maxHp, sizeof(maxHp)))
-                continue;
-            int32_t hp = ds_lq_cryptic_int32_value(rawHp);
+            bool hasHp = enemy.health.localFirst &&
+                ds_lq_copy_pinned_span(enemy.health, &rawHp, sizeof(rawHp));
+            bool hasMax = enemy.maxHealth.localFirst &&
+                ds_lq_copy_pinned_span(enemy.maxHealth, &maxHp, sizeof(maxHp));
+            if (!hasMax) dbgNoMaxHp++;
+            int32_t hp = hasHp ? ds_lq_cryptic_int32_value(rawHp) : 0;
+            if (distMm < dbgClosestDist) {
+                dbgClosestDist = distMm;
+                dbgClosestHp = hp;
+                dbgClosestMaxHp = maxHp;
+            }
+            if (distSq > rangeSq) continue;
+            if (!hasHp || !hasMax) continue;
             if (hp <= 0 || maxHp <= hp) continue;
             int64_t executeDamage =
                 ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
@@ -5016,7 +5078,14 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         }
     }
     os_unfair_lock_unlock(&g_dslqLiveSourceLock);
-    if (!selectedActor) return;
+    if (!selectedActor) {
+        ds_lq_auto_execute_set_dbg("BP:RDY id=%d a=%u d=%d/%d hp=%d/%d nm=%d s=%u",
+                                   execState.skillId, execState.rangeAppointType,
+                                   dbgClosestDist, execState.rangeMm,
+                                   dbgClosestHp, dbgClosestMaxHp, dbgNoMaxHp,
+                                   g_dslqAutoExecuteSentCount);
+        return;
+    }
 
     DSLQExecuteTarget confirmed = {};
     DSLQExecuteState verified = {};
@@ -5024,14 +5093,28 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         !ds_lq_read_actor_location(hostActor, &hostLocation) ||
         !ds_lq_execute_target_still_valid(selectedActor, hostLocation,
                                           selectedMaxHp, verified.rangeMm,
-                                          &confirmed))
+                                          &confirmed)) {
+        ds_lq_auto_execute_set_dbg("BP:RECHK_FAIL hp=%d/%d",
+                                   selectedHp, selectedMaxHp);
         return;
+    }
+
+    uint32_t hostObjectId = 0;
+    (void)ds_lq_read(hostActor + kDSLienQuanActorRootObjectIdOffset,
+                     &hostObjectId, sizeof(hostObjectId));
+    uint32_t preferredTargetId =
+        (verified.rangeAppointType == 0 && hostObjectId)
+        ? hostObjectId : confirmed.objectId;
 
     // Use the proven MsgRequestUseSkillTarget path first (identical to Auto
     // Smite's LSharedProtoProxy.Handle_SendRequestUseSkillTarget). Only fall
     // back to direct FrameSync commands if that enqueue fails.
     bool sent = ds_lq_enqueue_skill_message(
-        framework, hostPlayerId, confirmed.objectId, verified.skillId, 5);
+        framework, hostPlayerId, preferredTargetId, verified.skillId, 5);
+    if (!sent && preferredTargetId != confirmed.objectId) {
+        sent = ds_lq_enqueue_skill_message(
+            framework, hostPlayerId, confirmed.objectId, verified.skillId, 5);
+    }
     if (!sent) {
         if (verified.rangeAppointType == 3) {
             float dx = (float)((int64_t)confirmed.location.x - hostLocation.x);
@@ -5082,7 +5165,16 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         }
     }
     if (sent) {
+        g_dslqAutoExecuteSentCount++;
         g_dslqAutoExecuteLastEnqueue = now;
+        ds_lq_auto_execute_set_dbg("BP:SENT#%u id=%d a=%u hp=%d/%d",
+                                   g_dslqAutoExecuteSentCount,
+                                   verified.skillId, verified.rangeAppointType,
+                                   confirmed.hp, selectedMaxHp);
+    } else {
+        ds_lq_auto_execute_set_dbg("BP:ENQ_FAIL id=%d a=%u pool=%d",
+                                   verified.skillId, verified.rangeAppointType,
+                                   g_dslqAutoSmitePool ? 1 : 0);
     }
 }
 
