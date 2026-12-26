@@ -253,6 +253,9 @@ static float g_dslqCamZoomExtraContribution = 0.0f;
 static std::atomic<bool> g_dslqAutoSmiteEnabled(false);
 static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
+static std::atomic<int32_t> g_dslqAimElsuTargetMode(
+    kDSLQAimElsuTargetModeDefault);
+static const float kDSLQAimElsuS2MaxRange = 25.5f;
 static bool g_dslqAimElsuLoadedDefaults = false;
 
 // "Hiện Địch" master switch for the hosted overlay (on by default so older
@@ -472,6 +475,9 @@ typedef struct {
     bool viewportValid;
     DSLQMinimapGeometry minimap;
     int32_t hostCamp;
+    uint64_t hostActor;
+    uint32_t hostConfigId;
+    DSLQPinnedSpan hostMotion;
     int enemyCount;
     DSLQEnemyReadSource enemies[5];
 } DSLQLiveRenderSource;
@@ -614,6 +620,7 @@ static void ds_lq_clear_monsters(bool releasePins = true) {
 static void ds_lq_release_source_pins(const DSLQLiveRenderSource &source) {
     ds_lq_unpin_span(source.camera);
     ds_lq_unpin_span(source.minimapCurMapType);
+    ds_lq_unpin_span(source.hostMotion);
     int count = MIN(MAX(source.enemyCount, 0), kDSLQMaxEnemies);
     for (int i = 0; i < count; i++) {
         ds_lq_release_enemy_pins(source.enemies[i]);
@@ -879,8 +886,8 @@ static uint64_t ds_lq_resolve_skill_bean_state_addr(uint64_t slot) {
 
 static bool ds_lq_publish_enemy_read_source(
     const uint64_t *actors, const DSLienQuanActorMeta *metas, int count,
-    int hostCamp, uint64_t battle, const float viewport[4],
-    bool viewportValid) {
+    int hostCamp, uint64_t hostActor, uint32_t hostConfigId,
+    uint64_t battle, const float viewport[4], bool viewportValid) {
     if (!actors || !metas || count <= 0 || hostCamp <= 0 || !battle)
         return false;
 
@@ -1091,7 +1098,19 @@ static bool ds_lq_publish_enemy_read_source(
             ds_lq_release_enemy_pins(next[i]);
         return false;
     }
+    DSLQPinnedSpan nextHostMotion = {};
+    if (ds_lq_valid(hostActor)) {
+        (void)ds_lq_pin_span(
+            hostActor + kDSLienQuanActorRootLocationOffset,
+            sizeof(DSLQActorMotion), &nextHostMotion);
+        if (nextHostMotion.localFirst &&
+            nextHostMotion.mapperEpoch != mapperEpoch) {
+            ds_lq_unpin_span(nextHostMotion);
+            nextHostMotion = {};
+        }
+    }
     DSLQEnemyReadSource oldEnemies[5] = {};
+    DSLQPinnedSpan oldHostMotion = {};
     int oldCount = 0;
     bool installed = false;
     os_unfair_lock_lock(&g_dslqLiveSourceLock);
@@ -1104,6 +1123,7 @@ static bool ds_lq_publish_enemy_read_source(
                        kDSLQMaxEnemies);
         for (int i = 0; i < oldCount; i++)
             oldEnemies[i] = g_dslqLiveSource.enemies[i];
+        oldHostMotion = g_dslqLiveSource.hostMotion;
         memset(g_dslqLiveSource.enemies, 0,
                sizeof(g_dslqLiveSource.enemies));
         memcpy(g_dslqLiveSource.enemies, next,
@@ -1111,6 +1131,9 @@ static bool ds_lq_publish_enemy_read_source(
         g_dslqLiveSource.enemyCount = enemyCount;
         g_dslqLiveSource.battle = battle;
         g_dslqLiveSource.hostCamp = hostCamp;
+        g_dslqLiveSource.hostActor = hostActor;
+        g_dslqLiveSource.hostConfigId = hostConfigId;
+        g_dslqLiveSource.hostMotion = nextHostMotion;
         g_dslqLiveSource.viewportValid = viewportValid;
         if (viewport && viewportValid) {
             memcpy(g_dslqLiveSource.viewport, viewport,
@@ -1129,9 +1152,11 @@ static bool ds_lq_publish_enemy_read_source(
         for (int i = 0; i < enemyCount; i++)
             heroIds[i] = next[i].configId;
         ds_lq_prewarm_hero_images(heroIds, enemyCount);
+        ds_lq_unpin_span(oldHostMotion);
         for (int i = 0; i < oldCount; i++)
             ds_lq_release_enemy_pins(oldEnemies[i]);
     } else {
+        ds_lq_unpin_span(nextHostMotion);
         for (int i = 0; i < enemyCount; i++)
             ds_lq_release_enemy_pins(next[i]);
     }
@@ -1412,6 +1437,20 @@ static void ds_lq_aim_elsu_set(bool enabled) {
     g_dslqAimElsuEnabled.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults
         setBool:enabled forKey:kDSHostedAimElsuEnabledKey];
+}
+
+static int32_t ds_lq_aim_elsu_target_mode(void) {
+    return g_dslqAimElsuTargetMode.load(std::memory_order_acquire);
+}
+
+static void ds_lq_aim_elsu_target_mode_set(int32_t mode) {
+    if (mode < kDSLQAimElsuTargetModeDefault ||
+        mode > kDSLQAimElsuTargetModeLowestHp) {
+        mode = kDSLQAimElsuTargetModeDefault;
+    }
+    g_dslqAimElsuTargetMode.store(mode, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults
+        setInteger:(NSInteger)mode forKey:kDSHostedAimElsuTargetModeKey];
 }
 
 // Pure atomic read — safe from the display-link/main-thread render callback.
@@ -3122,6 +3161,23 @@ static bool ds_lq_project_combined(const float matrix[16], float x, float y,
     return true;
 }
 
+static bool ds_lq_project_combined_wide(const float matrix[16], float x, float y,
+                                        float z, float *uOut, float *vOut) {
+    float clipW = x * matrix[3] + y * matrix[7] +
+                  z * matrix[11] + matrix[15];
+    if (!isfinite(clipW) || clipW < 0.0001f) return false;
+    float ndcX = (x * matrix[0] + y * matrix[4] +
+                  z * matrix[8] + matrix[12]) / clipW;
+    float ndcY = (x * matrix[1] + y * matrix[5] +
+                  z * matrix[9] + matrix[13]) / clipW;
+    if (!isfinite(ndcX) || !isfinite(ndcY) ||
+        ndcX < -4.0f || ndcX > 4.0f || ndcY < -4.0f || ndcY > 4.0f)
+        return false;
+    if (uOut) *uOut = (1.0f + ndcX) * 0.5f;
+    if (vOut) *vOut = (1.0f - ndcY) * 0.5f;
+    return true;
+}
+
 static uint64_t ds_lq_roster_signature(const uint64_t *actors,
                                        const DSLienQuanActorMeta *metas,
                                        int count, int expectedCount) {
@@ -4269,8 +4325,10 @@ static void ds_lq_aim_elsu_write_once(uint64_t hostActor,
     // Free-drag target selection: pick the best alive enemy within Elsu S2
     // range regardless of where the player drags the joystick (allows hiding
     // the laser anywhere and releasing to snap-hit the target!).
+    int32_t targetMode = ds_lq_aim_elsu_target_mode();
     int bestIdx = -1;
     float bestScore = FLT_MAX;
+    float bestDist = FLT_MAX;
     for (int i = 0; i < enemyCount; i++) {
         if (!enemyAlive[i]) continue;
         float dx = enemyPositions[i][0] - myPos[0];
@@ -4278,10 +4336,21 @@ static void ds_lq_aim_elsu_write_once(uint64_t hostActor,
         float dist = sqrtf(dx * dx + dz * dz);
         if (dist < 0.5f || dist > maxRange) continue;
         float hpPct = (float)enemyHp[i] / (float)MAX(enemyMaxHp[i], 1);
-        // Favor closer + lower-HP targets inside range.
-        float score = dist + hpPct * 8.0f;
-        if (score < bestScore) {
+        float score = 0.0f;
+        if (targetMode == kDSLQAimElsuTargetModeLowestHpPct) {
+            // Lowest HP% target within range.
+            score = hpPct;
+        } else if (targetMode == kDSLQAimElsuTargetModeLowestHp) {
+            // Lowest current absolute HP target within range.
+            score = (float)enemyHp[i];
+        } else {
+            // Default: favor closer + lower-HP targets inside range.
+            score = dist + hpPct * 8.0f;
+        }
+        if (score < bestScore ||
+            (fabsf(score - bestScore) < 1e-4f && dist < bestDist)) {
             bestScore = score;
+            bestDist = dist;
             bestIdx = i;
         }
     }
@@ -4345,6 +4414,13 @@ static void ds_lq_aim_elsu_tick(CFAbsoluteTime now, uint64_t hostActor) {
         bool enabled = [NSUserDefaults.standardUserDefaults
             boolForKey:kDSHostedAimElsuEnabledKey];
         g_dslqAimElsuEnabled.store(enabled, std::memory_order_release);
+        int32_t mode = (int32_t)[NSUserDefaults.standardUserDefaults
+            integerForKey:kDSHostedAimElsuTargetModeKey];
+        if (mode < kDSLQAimElsuTargetModeDefault ||
+            mode > kDSLQAimElsuTargetModeLowestHp) {
+            mode = kDSLQAimElsuTargetModeDefault;
+        }
+        g_dslqAimElsuTargetMode.store(mode, std::memory_order_release);
     }
     if (!ds_lq_aim_elsu_enabled() || !ds_lq_valid(hostActor)) {
         g_dslqAimElsuActive.store(false, std::memory_order_release);
@@ -5169,6 +5245,9 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
     bool cameraReadOK = false;
     DSLQMinimapGeometry minimap = {};
     int32_t hostCamp = 0;
+    uint32_t hostConfigId = 0;
+    DSLQActorMotion hostMotion = {};
+    bool hostMotionReadOK = false;
 
     // This lock is a mapping-lifetime guard, not a game-memory lock. Worker
     // flush/replacement waits until these small local copies are complete.
@@ -5197,6 +5276,11 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
             }
         }
         hostCamp = source.hostCamp;
+        hostConfigId = source.hostConfigId;
+        if (source.hostMotion.localFirst) {
+            hostMotionReadOK = ds_lq_copy_coherent_motion(
+                source.hostMotion, &hostMotion);
+        }
         for (int i = 0; i < enemyCount; i++) {
             out[i].configId = source.enemies[i].configId;
             out[i].playerId = source.enemies[i].playerId;
@@ -5462,6 +5546,31 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
         g_dslqProjectionFrameCache.hostCamp = hostCamp;
         g_dslqProjectionFrameCache.valid = true;
     }
+    bool hostIsElsuValid = false;
+    float hostWorld[3] = {};
+    bool hostProjected = false;
+    float hostU = 0.0f;
+    float hostV = 0.0f;
+    if (hostConfigId == kDSLienQuanHeroIdElsu && hostMotionReadOK &&
+        ds_lq_location_valid(&hostMotion.location)) {
+        ds_lq_location_with_forward(hostMotion.location, hostMotion.forward,
+                                    true, hostWorld);
+        hostIsElsuValid = true;
+        if (cameraValid) {
+            float rawHostU = 0.0f;
+            float rawHostV = 0.0f;
+            if (ds_lq_project_combined_wide(
+                    viewProjection,
+                    hostWorld[0], hostWorld[1] + 0.90f, hostWorld[2],
+                    &rawHostU, &rawHostV)) {
+                hostU = viewportOK ? viewport[0] + rawHostU * viewport[2]
+                                   : rawHostU;
+                hostV = viewportOK ? viewport[1] + rawHostV * viewport[3]
+                                   : rawHostV;
+                hostProjected = true;
+            }
+        }
+    }
     bool useBigMap = (minimap.curMapType == 2 || minimap.curMapType == 3) &&
                      minimap.bmValid;
     for (int i = 0; i < enemyCount; i++) {
@@ -5506,6 +5615,18 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
         out[i].u = viewportOK ? viewport[0] + u * viewport[2] : u;
         out[i].v = viewportOK ? viewport[1] + v * viewport[3] : v;
         out[i].visible = true;
+        if (hostIsElsuValid && hostProjected &&
+            !(out[i].hpSampleValid && out[i].hp <= 0)) {
+            float edx = worldPositions[i][0] - hostWorld[0];
+            float edz = worldPositions[i][2] - hostWorld[2];
+            float edist = sqrtf(edx * edx + edz * edz);
+            if (edist >= 0.5f && edist <= kDSLQAimElsuS2MaxRange) {
+                out[i].elsuS2InRange = true;
+                out[i].elsuHostVisible = true;
+                out[i].elsuHostU = hostU;
+                out[i].elsuHostV = hostV;
+            }
+        }
     }
     return enemyCount;
 }
@@ -6222,7 +6343,7 @@ static void ds_lq_tick(void) {
             if (enemyCount > 0 && now >= g_dslqNextDiscovery) {
                 sourceReady = ds_lq_publish_enemy_read_source(
                     validRootPtrs, validRootMetas, validRoots, hostCamp,
-                    battle, viewport, viewportOK);
+                    hostActor, hostConfigId, battle, viewport, viewportOK);
                 if (sourceReady) {
                     g_dslqDiscoveryFailures = 0;
                     g_dslqNextDiscovery = 0;

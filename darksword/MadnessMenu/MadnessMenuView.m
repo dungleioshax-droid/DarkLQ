@@ -49,9 +49,13 @@ static const CGFloat kMadnessPanelH = 260.0f;
 @property (nonatomic, strong) MenuToggleButton *btnAutoSmite;
 @property (nonatomic, strong) MenuToggleButton *btnBossOnly;
 
+@property (nonatomic, strong) UILabel *headerAimElsu;
+@property (nonatomic, strong) MenuToggleButton *btnAimElsu;
+@property (nonatomic, strong) MenuToggleButton *btnAimElsuLowPct;
+@property (nonatomic, strong) MenuToggleButton *btnAimElsuLowHp;
+
 @property (nonatomic, strong) UILabel *headerSettings;
 @property (nonatomic, strong) MenuToggleButton *btnCamZoom;
-@property (nonatomic, strong) MenuToggleButton *btnAimElsu;
 @property (nonatomic, strong) MenuToggleButton *btnResetMap;
 @property (nonatomic, strong) MenuToggleButton *btnResetAll;
 @property (nonatomic, strong) MenuSliderRow *sliderCamZoom;
@@ -82,6 +86,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     BOOL autoSmite = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL aimElsu = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
+    int32_t aimElsuMode = (int32_t)[defaults integerForKey:kDSHostedAimElsuTargetModeKey];
     BOOL camEnabled = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
     id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
     float initialZoom = storedZoom ? (float)[storedZoom doubleValue] : 1.0f;
@@ -93,6 +98,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     ds_lq_auto_smite_set(autoSmite);
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_aim_elsu_set(aimElsu);
+    ds_lq_aim_elsu_target_mode_set(aimElsuMode);
     ds_lq_camera_zoom_set(camEnabled, initialZoom);
 
     [self buildChrome];
@@ -385,6 +391,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     BOOL isVie = [lang isEqualToString:@"VIE"];
     if (isVie) {
         if (self.headerEsp) self.headerEsp.text = @"BẢNG ESP LIÊN QUÂN";
+        if (self.headerAimElsu) self.headerAimElsu.text = @"AIM ELSU S2";
         if (self.headerSettings) self.headerSettings.text = @"CÀI ĐẶT CAMERA & MINIMAP";
         if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
 
@@ -393,8 +400,11 @@ static const CGFloat kMadnessPanelH = 260.0f;
         [self.btnAutoSmite setTitle:@"AUTO TRỪNG TRỊ" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
 
-        [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
+        [self.btnAimElsuLowPct setTitle:@"% MÁU THẤP" forState:UIControlStateNormal];
+        [self.btnAimElsuLowHp setTitle:@"MÁU THẤP NHẤT" forState:UIControlStateNormal];
+
+        [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"ĐẶT LẠI MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
 
@@ -403,6 +413,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
         if (self.sliderMapY) self.sliderMapY.name = @"MAP Y";
     } else {
         if (self.headerEsp) self.headerEsp.text = @"ESP PANEL";
+        if (self.headerAimElsu) self.headerAimElsu.text = @"AIM ELSU S2";
         if (self.headerSettings) self.headerSettings.text = @"CAMERA & MINIMAP SETTINGS";
         if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • ENJOY THE GAME ;)";
 
@@ -411,8 +422,11 @@ static const CGFloat kMadnessPanelH = 260.0f;
         [self.btnAutoSmite setTitle:@"AUTO SMITE" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
 
-        [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
+        [self.btnAimElsuLowPct setTitle:@"LOWEST % HP" forState:UIControlStateNormal];
+        [self.btnAimElsuLowHp setTitle:@"LOWEST HP" forState:UIControlStateNormal];
+
+        [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"RESET MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
 
@@ -474,11 +488,46 @@ static const CGFloat kMadnessPanelH = 260.0f;
     };
 
     // =========================================================================
-    // SECTION 2: > CAMERA & MINIMAP SETTINGS
+    // SECTION 2: > AIM ELSU S2
     // =========================================================================
-    self.headerSettings = [self addSectionHeader:@"CÀI ĐẶT CAMERA & MINIMAP" atY:60.0];
+    self.headerAimElsu = [self addSectionHeader:@"AIM ELSU S2" atY:56.0];
 
-    self.btnCamZoom = [self btn:@"CAM XA" frame:CGRectMake(x0, 82, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAimElsu = [self btn:@"AIM ELSU S2" frame:CGRectMake(x0, 78, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAimElsu.on = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
+    self.btnAimElsu.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAimElsuEnabledKey];
+        ds_lq_aim_elsu_set(isOn);
+    };
+
+    int32_t aimElsuMode = (int32_t)[defaults integerForKey:kDSHostedAimElsuTargetModeKey];
+    self.btnAimElsuLowPct = [self btn:@"% MÁU THẤP" frame:CGRectMake(x1, 78, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAimElsuLowPct.on = (aimElsuMode == kDSLQAimElsuTargetModeLowestHpPct);
+    self.btnAimElsuLowPct.onToggle = ^(BOOL isOn) {
+        if (isOn) {
+            weakSelf.btnAimElsuLowHp.on = NO;
+            ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeLowestHpPct);
+        } else {
+            ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
+        }
+    };
+
+    self.btnAimElsuLowHp = [self btn:@"MÁU THẤP NHẤT" frame:CGRectMake(x2, 78, colW, btnH) inView:self.scroll italic:YES];
+    self.btnAimElsuLowHp.on = (aimElsuMode == kDSLQAimElsuTargetModeLowestHp);
+    self.btnAimElsuLowHp.onToggle = ^(BOOL isOn) {
+        if (isOn) {
+            weakSelf.btnAimElsuLowPct.on = NO;
+            ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeLowestHp);
+        } else {
+            ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
+        }
+    };
+
+    // =========================================================================
+    // SECTION 3: > CAMERA & MINIMAP SETTINGS
+    // =========================================================================
+    self.headerSettings = [self addSectionHeader:@"CÀI ĐẶT CAMERA & MINIMAP" atY:108.0];
+
+    self.btnCamZoom = [self btn:@"CAM XA" frame:CGRectMake(x0, 130, colW, btnH) inView:self.scroll italic:YES];
     self.btnCamZoom.on = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
     self.btnCamZoom.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedCamZoomEnabledKey];
@@ -487,14 +536,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
         ds_lq_camera_zoom_set(isOn, z);
     };
 
-    self.btnAimElsu = [self btn:@"AIM ELSU S2" frame:CGRectMake(x1, 82, colW, btnH) inView:self.scroll italic:YES];
-    self.btnAimElsu.on = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
-    self.btnAimElsu.onToggle = ^(BOOL isOn) {
-        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAimElsuEnabledKey];
-        ds_lq_aim_elsu_set(isOn);
-    };
-
-    self.btnResetMap = [self btn:@"ĐẶT LẠI MAP" frame:CGRectMake(x2, 82, colW, btnH) inView:self.scroll italic:YES];
+    self.btnResetMap = [self btn:@"ĐẶT LẠI MAP" frame:CGRectMake(x1, 130, colW, btnH) inView:self.scroll italic:YES];
     self.btnResetMap.on = NO;
     self.btnResetMap.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -505,7 +547,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
         ds_hosted_apply_lq();
     };
 
-    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x3, 82, colW, btnH) inView:self.scroll italic:YES];
+    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x2, 130, colW, btnH) inView:self.scroll italic:YES];
     self.btnResetAll.on = NO;
     self.btnResetAll.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -518,7 +560,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     if (!isfinite(initialZoom)) initialZoom = 1.0f;
     initialZoom = fminf(fmaxf(initialZoom, kDSHostedCamZoomMin), kDSHostedCamZoomMax);
 
-    self.sliderCamZoom = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 112, 476, 20)
+    self.sliderCamZoom = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 160, 476, 20)
                                                           min:kDSHostedCamZoomMin
                                                           max:kDSHostedCamZoomMax
                                                         value:initialZoom
@@ -531,7 +573,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     [self.scroll addSubview:self.sliderCamZoom];
 
     CGPoint minimapOffset = ds_hosted_minimap_offset();
-    self.sliderMapX = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 140, 476, 20)
+    self.sliderMapX = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 188, 476, 20)
                                                        min:kDSHostedMinimapOffsetMin
                                                        max:kDSHostedMinimapOffsetMax
                                                      value:(float)minimapOffset.x
@@ -544,7 +586,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     };
     [self.scroll addSubview:self.sliderMapX];
 
-    self.sliderMapY = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 168, 476, 20)
+    self.sliderMapY = [[MenuSliderRow alloc] initWithFrame:CGRectMake(12, 216, 476, 20)
                                                        min:kDSHostedMinimapOffsetMin
                                                        max:kDSHostedMinimapOffsetMax
                                                      value:(float)minimapOffset.y
@@ -557,7 +599,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     };
     [self.scroll addSubview:self.sliderMapY];
 
-    self.scroll.contentSize = CGSizeMake(kMadnessPanelW, 198.0f);
+    self.scroll.contentSize = CGSizeMake(kMadnessPanelW, 246.0f);
 }
 
 - (void)resetToDefaults {
@@ -567,6 +609,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     [defaults setBool:NO forKey:kDSHostedAutoSmiteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedAimElsuEnabledKey];
+    [defaults setInteger:kDSLQAimElsuTargetModeDefault forKey:kDSHostedAimElsuTargetModeKey];
     [defaults setBool:NO forKey:kDSHostedCamZoomEnabledKey];
     [defaults setDouble:1.0 forKey:kDSHostedCamZoomValueKey];
 
@@ -576,6 +619,8 @@ static const CGFloat kMadnessPanelH = 260.0f;
     self.btnBossOnly.on = NO;
     self.btnCamZoom.on = NO;
     self.btnAimElsu.on = NO;
+    self.btnAimElsuLowPct.on = NO;
+    self.btnAimElsuLowHp.on = NO;
     [self.sliderCamZoom setSliderValue:1.0f];
     [self.sliderMapX setSliderValue:0.0f];
     [self.sliderMapY setSliderValue:0.0f];
@@ -585,6 +630,7 @@ static const CGFloat kMadnessPanelH = 260.0f;
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_aim_elsu_set(false);
+    ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
     ds_lq_camera_zoom_set(false, 1.0f);
     ds_hosted_minimap_set_offset(CGPointZero);
     ds_hosted_apply_lq();

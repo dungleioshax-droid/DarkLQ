@@ -928,6 +928,10 @@ typedef struct {
     float bigMapAnchorXPx;
     float bigMapAnchorYPx;
     bool inSight;
+    bool elsuS2InRange;
+    bool elsuHostVisible;
+    float elsuHostU;
+    float elsuHostV;
     bool visible;
 } DSLQProjectedHero;
 typedef struct {

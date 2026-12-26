@@ -751,6 +751,13 @@ static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
+enum : int32_t {
+    kDSLQAimElsuTargetModeDefault = 0,
+    kDSLQAimElsuTargetModeLowestHpPct = 1,
+    kDSLQAimElsuTargetModeLowestHp = 2,
+};
+static int32_t ds_lq_aim_elsu_target_mode(void);
+static void ds_lq_aim_elsu_target_mode_set(int32_t mode);
 static bool ds_lq_show_enemies_enabled(void);
 static void ds_lq_show_enemies_set(bool enabled);
 static bool ds_lq_show_summoner_enabled(void);
@@ -767,6 +774,8 @@ static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
     @"lq_auto_smite_objectives_only";
 static NSString * const kDSHostedAimElsuEnabledKey = @"lq_aim_elsu_enabled";
+static NSString * const kDSHostedAimElsuTargetModeKey =
+    @"lq_aim_elsu_target_mode";
 static NSString * const kDSHostedMenuAnchorXKey = @"lq_menu_anchor_x";
 static NSString * const kDSHostedMenuAnchorYKey = @"lq_menu_anchor_y";
 static NSString * const kDSHostedMenuPanelXKey = @"lq_menu_panel_x";
@@ -1286,6 +1295,7 @@ static DSLQBeanSweepLayers g_hostedLQActiveEquipBeanSweeps[5] = {};
 static CATextLayer *g_hostedLQActiveEquipBeanLabels[5] = {};
 static uint16_t g_hostedLQActiveEquipRenderedIds[5] = {};
 static CAShapeLayer *g_hostedLQUltimateDiamonds[5] = {};
+static CAShapeLayer *g_hostedLQElsuRangeLines[5] = {};
 static CATextLayer *g_hostedLQUltimateLabels[5] = {};
 static CATextLayer *g_hostedLQTalentLabels[5] = {};
 static CALayer *g_hostedLQMonsterViews[kDSLQMaxMonsters] = {};
@@ -2070,6 +2080,8 @@ static void ds_hosted_lq_hide_all(void) {
             g_hostedLQActiveEquipBeanLabels[i].hidden = YES;
         if (g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
+        if (g_hostedLQElsuRangeLines[i])
+            g_hostedLQElsuRangeLines[i].hidden = YES;
         if (g_hostedLQUltimateLabels[i])
             g_hostedLQUltimateLabels[i].hidden = YES;
         if (g_hostedLQTalentLabels[i])
@@ -2457,6 +2469,25 @@ static void ds_hosted_apply_lq(void) {
         BOOL projected = hero.visible;
         BOOL heroHidden = !projected || hero.inSight || view.image == nil;
         CGPoint heroPosition = g_hostedLQHeroLastPositions[slot];
+        CAShapeLayer *elsuLine = g_hostedLQElsuRangeLines[slot];
+        if (elsuLine) {
+            if (projected && !hero.dead && hero.elsuS2InRange &&
+                hero.elsuHostVisible) {
+                CGPoint hostPoint = CGPointMake(hero.elsuHostU * width,
+                                                hero.elsuHostV * height);
+                CGPoint enemyPoint = CGPointMake(hero.u * width,
+                                                 hero.v * height);
+                CGMutablePathRef linePath = CGPathCreateMutable();
+                CGPathMoveToPoint(linePath, NULL, hostPoint.x, hostPoint.y);
+                CGPathAddLineToPoint(linePath, NULL,
+                                     enemyPoint.x, enemyPoint.y);
+                elsuLine.path = linePath;
+                CGPathRelease(linePath);
+                if (elsuLine.hidden) elsuLine.hidden = NO;
+            } else {
+                if (!elsuLine.hidden) elsuLine.hidden = YES;
+            }
+        }
         if (projected) {
             CGPoint position = CGPointMake(hero.u * width, hero.v * height);
             heroPosition = position;
@@ -2871,6 +2902,8 @@ static void ds_hosted_apply_lq(void) {
             g_hostedLQStatusHpFill[i].hidden = YES;
         if (!touched[i] && g_hostedLQUltimateDiamonds[i])
             g_hostedLQUltimateDiamonds[i].hidden = YES;
+        if (!touched[i] && g_hostedLQElsuRangeLines[i])
+            g_hostedLQElsuRangeLines[i].hidden = YES;
         if (!touched[i] && g_hostedLQUltimateLabels[i])
             g_hostedLQUltimateLabels[i].hidden = YES;
         if (!touched[i] && g_hostedLQTalentLabels[i])
@@ -3470,6 +3503,19 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             ultimateDiamond.hidden = YES;
             [g_hostedLayer addSublayer:ultimateDiamond];
             g_hostedLQUltimateDiamonds[i] = ultimateDiamond;
+
+            CAShapeLayer *elsuRangeLine = [CAShapeLayer layer];
+            elsuRangeLine.actions = noAnim;
+            elsuRangeLine.contentsScale = scale;
+            elsuRangeLine.fillColor = UIColor.clearColor.CGColor;
+            elsuRangeLine.strokeColor =
+                [UIColor colorWithRed:0.15 green:0.95 blue:0.35 alpha:0.92].CGColor;
+            elsuRangeLine.lineWidth = 2.0;
+            elsuRangeLine.lineCap = kCALineCapRound;
+            elsuRangeLine.zPosition = 2.0;
+            elsuRangeLine.hidden = YES;
+            [g_hostedLayer addSublayer:elsuRangeLine];
+            g_hostedLQElsuRangeLines[i] = elsuRangeLine;
 
             CATextLayer *ultimateLabel = [CATextLayer layer];
             ultimateLabel.actions = noAnim;
