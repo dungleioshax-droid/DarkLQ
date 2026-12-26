@@ -3412,8 +3412,21 @@ static bool ds_lq_is_smite_id(int32_t skillId) {
 }
 
 static bool ds_lq_is_execute_id(int32_t skillId) {
+    if (skillId <= 0) return false;
     int32_t normalized = ds_lq_normalize_smite_id(skillId);
-    return normalized == 80108;
+    return normalized == 80108 || skillId == 801080 ||
+           skillId == 31080108 || (skillId % 100000) == 80108;
+}
+
+static bool ds_lq_skill_is_execute(uint64_t skill, int32_t skillId) {
+    if (ds_lq_is_execute_id(skillId)) return true;
+    uint64_t cfg = ds_lq_valid(skill)
+        ? ds_lq_read_ptr(skill + kDSLienQuanSkillCfgDataOffset) : 0;
+    uint8_t skillType = 0;
+    return ds_lq_valid(cfg) &&
+           ds_lq_read(cfg + kDSLienQuanResSkillCfgTypeOffset,
+                      &skillType, sizeof(skillType)) &&
+           skillType == 6; // RES_SUMMONERSKILL_TYPE: Bộc phá
 }
 
 static bool ds_lq_host_has_fenrir(uint64_t hostActor) {
@@ -4562,7 +4575,7 @@ static bool ds_lq_read_execute_state(uint64_t hostActor,
         ds_lq_cryptic_int32_value(cooldown) != 0 ||
         !ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
                     &skillId, sizeof(skillId)) ||
-        !ds_lq_is_execute_id(skillId))
+        skillId <= 0 || !ds_lq_skill_is_execute(skill, skillId))
         return false;
 
     if (verifyVisual) {
@@ -4572,19 +4585,21 @@ static bool ds_lq_read_execute_state(uint64_t hostActor,
         uint64_t visualSlots = visualControl ? ds_lq_read_ptr(
             visualControl + kDSLienQuanVisualSkillSlotArrayOffset) : 0;
         uint64_t visualSlot = ds_lq_managed_array_object(visualSlots, 5);
-        if (!visualSlot) return false;
-        int32_t visualType = -1;
-        uint64_t visualSkill = ds_lq_read_ptr(
-            visualSlot + kDSLienQuanVisualSkillSlotSkillOffset);
-        int32_t visualSkillId = 0;
-        if (!visualSkill ||
-            !ds_lq_read(visualSlot + kDSLienQuanVisualSkillSlotTypeOffset,
-                        &visualType, sizeof(visualType)) || visualType != 5 ||
-            !ds_lq_read(visualSkill + kDSLienQuanVisualSkillIdOffset,
-                        &visualSkillId, sizeof(visualSkillId)) ||
-            !ds_lq_is_execute_id(visualSkillId))
-            return false;
-        skillId = visualSkillId;
+        if (visualSlot) {
+            int32_t visualType = -1;
+            uint64_t visualSkill = ds_lq_read_ptr(
+                visualSlot + kDSLienQuanVisualSkillSlotSkillOffset);
+            int32_t visualSkillId = 0;
+            if (visualSkill &&
+                ds_lq_read(visualSlot + kDSLienQuanVisualSkillSlotTypeOffset,
+                           &visualType, sizeof(visualType)) &&
+                visualType == 5 &&
+                ds_lq_read(visualSkill + kDSLienQuanVisualSkillIdOffset,
+                           &visualSkillId, sizeof(visualSkillId)) &&
+                visualSkillId > 0) {
+                skillId = visualSkillId;
+            }
+        }
     }
     *skillIdOut = skillId;
     return true;
@@ -4631,11 +4646,11 @@ static bool ds_lq_execute_target_still_valid(
     int32_t hp = ds_lq_cryptic_int32_value(hpAfter);
     if (hp <= 0 || hp >= maxHp) return false;
     // Execute (Bộc Phá, 80108): 16% of target's missing HP as true damage
-    // within 5.0m (use 4.8m conservative radius to avoid edge whiffs).
-    int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL) / 100LL;
+    // within 5.0m edge-to-edge (~5.5m center-to-center).
+    int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
     int64_t dx = (int64_t)location.x - hostLocation.x;
     int64_t dz = (int64_t)location.z - hostLocation.z;
-    static const int64_t kExecuteRangeSquared = 4800LL * 4800LL;
+    static const int64_t kExecuteRangeSquared = 5500LL * 5500LL;
     if (hp > executeDamage || dx * dx + dz * dz > kExecuteRangeSquared)
         return false;
     if (out) *out = {actor, objectId, hp};
@@ -4711,7 +4726,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                 !ds_lq_location_valid(&motion.location)) continue;
             int64_t dx = (int64_t)motion.location.x - hostLocation.x;
             int64_t dz = (int64_t)motion.location.z - hostLocation.z;
-            if (dx * dx + dz * dz > 4800LL * 4800LL) continue;
+            if (dx * dx + dz * dz > 5500LL * 5500LL) continue;
             DSLQLQCrypticInt32 rawHp = {};
             int32_t maxHp = 0;
             if (!enemy.health.localFirst || !enemy.maxHealth.localFirst ||
@@ -4720,7 +4735,8 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                 continue;
             int32_t hp = ds_lq_cryptic_int32_value(rawHp);
             if (hp <= 0 || maxHp <= hp) continue;
-            int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL) / 100LL;
+            int64_t executeDamage =
+                ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
             if (hp > executeDamage) continue;
             if (hp < selectedHp) {
                 selectedActor = enemy.actor;
