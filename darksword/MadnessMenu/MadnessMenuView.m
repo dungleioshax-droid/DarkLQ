@@ -7,7 +7,8 @@
 
 static const CGFloat kMadnessPanelW = 500.0f;
 static const CGFloat kMadnessPanelH = 272.0f;
-static const CGFloat kMadnessSidebarW = 104.0f;
+static const CGFloat kMadnessSidebarExpandedW = 104.0f;
+static const CGFloat kMadnessSidebarCollapsedW = 48.0f;
 static const CGFloat kMadnessHeaderH = 52.0f;
 
 static inline UIColor *DSLiquidAccent(void) {
@@ -44,11 +45,14 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) UILabel *batteryLabel;
 @property (nonatomic, strong) UILabel *sloganLabel;
 
-// Left Sidebar (3 tabs: ESP / AIM / MISC)
+// Left Sidebar (3 tabs: ESP / AIM / MISC + collapse arrow)
 @property (nonatomic, strong) UIView *sidebarView;
 @property (nonatomic, strong) UIView *sidebarDivider;
 @property (nonatomic, strong) UIView *sidebarIndicator;
+@property (nonatomic, strong) UIButton *sidebarToggleBtn;
+@property (nonatomic, assign) BOOL sidebarExpanded;
 @property (nonatomic, strong) NSArray<UIButton *> *tabButtons;
+@property (nonatomic, strong) NSArray<NSString *> *tabTitles;
 @property (nonatomic, strong) NSArray<UIView *> *tabPages;
 @property (nonatomic, assign) NSUInteger selectedTabIndex;
 
@@ -130,9 +134,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_aim_elsu_target_mode_set(aimElsuMode);
     ds_lq_camera_zoom_set(camEnabled, initialZoom);
 
+    id savedSidebar = [defaults objectForKey:@"madness_sidebar_expanded"];
+    self.sidebarExpanded = savedSidebar ? [savedSidebar boolValue] : YES;
+
     [self buildChrome];
     [self buildSidebar];
     [self buildTabPages];
+    [self applySidebarStateAnimated:NO];
     [self selectTabIndex:0 animated:NO];
     [self updateLanguage:self.currentLang];
     [self startClock];
@@ -384,7 +392,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [self.titleBox addSubview:self.handleMajed];
 
     self.handleChan = [[UILabel alloc] initWithFrame:CGRectMake(328, 4, 130, 18)];
-    self.handleChan.text = @"LIQUID GLASS • LQ";
+    self.handleChan.text = @"DARKLQ~KERNEL";
     self.handleChan.textColor = [UIColor colorWithRed:0.75 green:0.94 blue:1.0 alpha:0.85];
     self.handleChan.font = [UIFont systemFontOfSize:8.5 weight:UIFontWeightSemibold];
     self.handleChan.textAlignment = NSTextAlignmentLeft;
@@ -420,7 +428,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 
     self.sloganLabel = [[UILabel alloc] initWithFrame:CGRectMake(200, 35, 288, 14)];
     self.sloganLabel.backgroundColor = UIColor.clearColor;
-    self.sloganLabel.text = @"DARKSWORD LIQUID GLASS • CHÚC BẠN CHƠI VUI VẺ";
+    self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
     self.sloganLabel.textColor = [UIColor colorWithRed:0.78 green:0.94 blue:1.0 alpha:0.85];
     self.sloganLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
     self.sloganLabel.textAlignment = NSTextAlignmentRight;
@@ -429,7 +437,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [self.panel addSubview:self.sloganLabel];
 
     // Right Content Scroll View
-    CGFloat contentX = kMadnessSidebarW + 14.0f;
+    CGFloat sidebarW = self.sidebarExpanded ? kMadnessSidebarExpandedW : kMadnessSidebarCollapsedW;
+    CGFloat contentX = sidebarW + 14.0f;
     CGFloat contentW = kMadnessPanelW - contentX - 8.0f;
     self.scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(contentX, kMadnessHeaderH, contentW, kMadnessPanelH - kMadnessHeaderH - 8.0f)];
     self.scroll.contentSize = CGSizeMake(contentW, 204.0f);
@@ -448,25 +457,33 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.ttime.dateFormat = @"yyyy/MM/dd • HH:mm:ss";
 }
 
-#pragma mark - Left Sidebar (ESP / AIM / MISC)
+#pragma mark - Left Sidebar (ESP / AIM / MISC + Collapsible Arrow)
+
+- (CGFloat)currentSidebarWidth {
+    return self.sidebarExpanded ? kMadnessSidebarExpandedW : kMadnessSidebarCollapsedW;
+}
 
 - (void)buildSidebar {
-    self.sidebarView = [[UIView alloc] initWithFrame:CGRectMake(8, kMadnessHeaderH, kMadnessSidebarW, kMadnessPanelH - kMadnessHeaderH - 8.0f)];
+    CGFloat sideW = [self currentSidebarWidth];
+    CGFloat bodyH = kMadnessPanelH - kMadnessHeaderH - 8.0f;
+
+    self.sidebarView = [[UIView alloc] initWithFrame:CGRectMake(8, kMadnessHeaderH, sideW, bodyH)];
     self.sidebarView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.06];
     self.sidebarView.layer.cornerRadius = 14.0;
     self.sidebarView.layer.cornerCurve = kCACornerCurveContinuous;
     self.sidebarView.layer.borderWidth = 0.9;
     self.sidebarView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    self.sidebarView.clipsToBounds = YES;
     self.sidebarView.hidden = YES;
     [self.panel addSubview:self.sidebarView];
 
-    self.sidebarDivider = [[UIView alloc] initWithFrame:CGRectMake(kMadnessSidebarW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, kMadnessPanelH - kMadnessHeaderH - 20.0f)];
+    self.sidebarDivider = [[UIView alloc] initWithFrame:CGRectMake(sideW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, bodyH - 12.0f)];
     self.sidebarDivider.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
     self.sidebarDivider.hidden = YES;
     [self.panel addSubview:self.sidebarDivider];
 
     // Animated sliding glass indicator behind active tab
-    self.sidebarIndicator = [[UIView alloc] initWithFrame:CGRectMake(6, 8, kMadnessSidebarW - 12, 44)];
+    self.sidebarIndicator = [[UIView alloc] initWithFrame:CGRectMake(6, 8, sideW - 12, 42)];
     self.sidebarIndicator.backgroundColor = DSLiquidAccentAlpha(0.24);
     self.sidebarIndicator.layer.cornerRadius = 11.0;
     self.sidebarIndicator.layer.cornerCurve = kCACornerCurveContinuous;
@@ -479,10 +496,12 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.sidebarIndicator.userInteractionEnabled = NO;
     [self.sidebarView addSubview:self.sidebarIndicator];
 
-    const CGFloat btnW = kMadnessSidebarW - 12.0f;
-    const CGFloat btnH = 44.0f;
-    const CGFloat gap = 8.0f;
+    const CGFloat btnW = sideW - 12.0f;
+    const CGFloat btnH = 42.0f;
+    const CGFloat gap = 6.0f;
     const CGFloat topY = 8.0f;
+
+    self.tabTitles = @[@"ESP", @"AIM", @"MISC"];
 
     UIButton *tabEsp = [self makeSidebarTabButtonWithTitle:@"ESP"
                                                 symbolName:@"eye.fill"
@@ -501,6 +520,130 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [self.sidebarView addSubview:tabAim];
     [self.sidebarView addSubview:tabMisc];
     self.tabButtons = @[tabEsp, tabAim, tabMisc];
+
+    // Bottom arrow button to expand / collapse sidebar labels
+    self.sidebarToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.sidebarToggleBtn.frame = CGRectMake(6, bodyH - 34.0f, btnW, 28.0f);
+    self.sidebarToggleBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
+    self.sidebarToggleBtn.layer.cornerRadius = 9.0;
+    self.sidebarToggleBtn.layer.cornerCurve = kCACornerCurveContinuous;
+    self.sidebarToggleBtn.layer.borderWidth = 0.8;
+    self.sidebarToggleBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    self.sidebarToggleBtn.tintColor = DSLiquidAccent();
+    [self.sidebarToggleBtn addTarget:self action:@selector(sidebarToggleTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [self.sidebarView addSubview:self.sidebarToggleBtn];
+}
+
+- (void)sidebarToggleTapped:(UIButton *)sender {
+    (void)sender;
+    [self.haptic impactOccurred];
+    self.sidebarExpanded = !self.sidebarExpanded;
+    [NSUserDefaults.standardUserDefaults setBool:self.sidebarExpanded forKey:@"madness_sidebar_expanded"];
+    [self applySidebarStateAnimated:YES];
+}
+
+- (void)layoutTabPagesForWidth:(CGFloat)pageW {
+    const CGFloat pad = 6.0f;
+    const CGFloat gap = 10.0f;
+    const CGFloat colW = MAX(60.0f, (pageW - pad * 2.0f - gap) * 0.5f);
+    const CGFloat x0 = pad;
+    const CGFloat x1 = pad + colW + gap;
+    const CGFloat btnH = 30.0f;
+    const CGFloat fullW = MAX(120.0f, pageW - pad * 2.0f);
+
+    if (self.tabPages.count >= 3) {
+        self.tabPages[0].frame = CGRectMake(0, 0, pageW, 214.0f);
+        self.tabPages[1].frame = CGRectMake(0, 0, pageW, 200.0f);
+        self.tabPages[2].frame = CGRectMake(0, 0, pageW, 214.0f);
+    }
+
+    // Tab 0: ESP
+    self.btnShowEnemies.frame = CGRectMake(x0, 26, colW, btnH);
+    self.btnShowSummoner.frame = CGRectMake(x1, 26, colW, btnH);
+    self.sliderMapX.frame = CGRectMake(x0, 88, fullW, 28);
+    self.sliderMapY.frame = CGRectMake(x0, 122, fullW, 28);
+    self.btnResetMap.frame = CGRectMake(x0, 158, colW, btnH);
+
+    // Tab 1: AIM
+    self.btnAimElsu.frame = CGRectMake(x0, 26, fullW, 34);
+    self.btnAimElsuLowPct.frame = CGRectMake(x0, 96, colW, 32);
+    self.btnAimElsuLowHp.frame = CGRectMake(x1, 96, colW, 32);
+
+    // Tab 2: MISC
+    self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
+    self.btnBossOnly.frame = CGRectMake(x1, 26, colW, btnH);
+    self.btnCamZoom.frame = CGRectMake(x0, 88, colW, btnH);
+    self.btnResetAll.frame = CGRectMake(x1, 88, colW, btnH);
+    self.sliderCamZoom.frame = CGRectMake(x0, 126, fullW, 28);
+}
+
+- (void)applySidebarStateAnimated:(BOOL)animated {
+    CGFloat sideW = [self currentSidebarWidth];
+    CGFloat panelW = self.asize ? self.panel.bounds.size.width : kMadnessPanelW;
+    CGFloat panelH = self.asize ? self.panel.bounds.size.height : kMadnessPanelH;
+    if (panelW < 200.0f) panelW = kMadnessPanelW;
+    if (panelH < 150.0f) panelH = kMadnessPanelH;
+
+    CGFloat bodyH = MAX(140.0f, panelH - kMadnessHeaderH - 8.0f);
+    CGFloat contentX = sideW + 14.0f;
+    CGFloat contentW = MAX(160.0f, panelW - contentX - 8.0f);
+
+    const CGFloat btnW = sideW - 12.0f;
+    const CGFloat btnH = 42.0f;
+    const CGFloat gap = 6.0f;
+    const CGFloat topY = 8.0f;
+
+    NSString *arrowName = self.sidebarExpanded ? @"chevron.left" : @"chevron.right";
+    UIImageSymbolConfiguration *arrowCfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:11.5 weight:UIImageSymbolWeightBold];
+    [self.sidebarToggleBtn setImage:[UIImage systemImageNamed:arrowName withConfiguration:arrowCfg]
+                           forState:UIControlStateNormal];
+
+    for (NSUInteger i = 0; i < self.tabButtons.count; i++) {
+        UIButton *b = self.tabButtons[i];
+        if (self.sidebarExpanded) {
+            NSString *t = (i < self.tabTitles.count) ? self.tabTitles[i] : @"";
+            [b setTitle:[NSString stringWithFormat:@"  %@", t] forState:UIControlStateNormal];
+            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+            b.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 8);
+        } else {
+            [b setTitle:@"" forState:UIControlStateNormal];
+            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+            b.contentEdgeInsets = UIEdgeInsetsZero;
+        }
+    }
+
+    void (^layoutBlock)(void) = ^{
+        self.sidebarView.frame = CGRectMake(8, kMadnessHeaderH, sideW, bodyH);
+        self.sidebarDivider.frame = CGRectMake(sideW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, MAX(20, bodyH - 12.0f));
+        for (NSUInteger i = 0; i < self.tabButtons.count; i++) {
+            self.tabButtons[i].frame = CGRectMake(6, topY + i * (btnH + gap), btnW, btnH);
+        }
+        if (self.selectedTabIndex < self.tabButtons.count) {
+            self.sidebarIndicator.frame = self.tabButtons[self.selectedTabIndex].frame;
+        }
+        self.sidebarToggleBtn.frame = CGRectMake(6, bodyH - 34.0f, btnW, 28.0f);
+
+        self.scroll.frame = CGRectMake(contentX, kMadnessHeaderH, contentW, bodyH);
+        [self layoutTabPagesForWidth:contentW];
+        if (self.selectedTabIndex < self.tabPages.count) {
+            UIView *activePage = self.tabPages[self.selectedTabIndex];
+            self.scroll.contentSize = CGSizeMake(contentW, MAX(activePage.frame.size.height, bodyH));
+        }
+        [self.scroll layoutIfNeeded];
+    };
+
+    if (animated) {
+        [UIView animateWithDuration:0.28
+                              delay:0
+             usingSpringWithDamping:0.82
+              initialSpringVelocity:0.5
+                            options:UIViewAnimationOptionAllowUserInteraction
+                         animations:layoutBlock
+                         completion:nil];
+    } else {
+        layoutBlock();
+    }
 }
 
 - (void)sidebarTabTapped:(UIButton *)sender {
@@ -573,7 +716,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     __weak typeof(self) weakSelf = self;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
 
-    const CGFloat pageW = kMadnessPanelW - (kMadnessSidebarW + 14.0f) - 8.0f; // 374
+    const CGFloat sideW = [self currentSidebarWidth];
+    const CGFloat pageW = kMadnessPanelW - (sideW + 14.0f) - 8.0f;
     const CGFloat pad = 6.0f;
     const CGFloat gap = 10.0f;
     const CGFloat colW = (pageW - pad * 2.0f - gap) * 0.5f; // ~176
@@ -815,7 +959,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         if (self.headerAimOptions) self.headerAimOptions.text = @"ƯU TIÊN MỤC TIÊU";
         if (self.headerMisc) self.headerMisc.text = @"HỖ TRỢ & TRỪNG TRỊ";
         if (self.headerCamera) self.headerCamera.text = @"CAMERA & HỆ THỐNG";
-        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD LIQUID GLASS • CHÚC BẠN CHƠI VUI VẺ";
+        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
 
         [self.btnShowEnemies setTitle:@"HIỆN ĐỊCH" forState:UIControlStateNormal];
         [self.btnShowSummoner setTitle:@"PHỤ TRỢ" forState:UIControlStateNormal];
@@ -838,7 +982,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         if (self.headerAimOptions) self.headerAimOptions.text = @"TARGET PRIORITY";
         if (self.headerMisc) self.headerMisc.text = @"UTILITY & SMITE";
         if (self.headerCamera) self.headerCamera.text = @"CAMERA & SYSTEM";
-        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD LIQUID GLASS • ENJOY THE GAME";
+        if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • ENJOY THE GAME ;)";
 
         [self.btnShowEnemies setTitle:@"SHOW ENEMIES" forState:UIControlStateNormal];
         [self.btnShowSummoner setTitle:@"SUMMONER" forState:UIControlStateNormal];
@@ -976,7 +1120,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         self.handleChan.textAlignment = NSTextAlignmentRight;
     }
 
-    CGFloat contentX = kMadnessSidebarW + 14.0f;
+    CGFloat sideW = [self currentSidebarWidth];
+    CGFloat contentX = sideW + 14.0f;
     CGFloat contentW = targetW - contentX - 8.0f;
     CGFloat bodyH = targetH - kMadnessHeaderH - 8.0f;
 
@@ -989,9 +1134,11 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         self.panel.frame = CGRectMake(pf.origin.x, pf.origin.y, targetW, targetH);
         self.glassTopSpecular.frame = CGRectMake(24, 0.5, targetW - 48, 1.0);
         self.sloganLabel.frame = CGRectMake(200, 35, MAX(100, targetW - 212), 14);
-        self.sidebarView.frame = CGRectMake(8, kMadnessHeaderH, kMadnessSidebarW, bodyH);
-        self.sidebarDivider.frame = CGRectMake(kMadnessSidebarW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, MAX(20, bodyH - 12.0f));
+        self.sidebarView.frame = CGRectMake(8, kMadnessHeaderH, sideW, bodyH);
+        self.sidebarDivider.frame = CGRectMake(sideW + 11.0f, kMadnessHeaderH + 6.0f, 0.8f, MAX(20, bodyH - 12.0f));
+        self.sidebarToggleBtn.frame = CGRectMake(6, bodyH - 34.0f, sideW - 12.0f, 28.0f);
         self.scroll.frame = CGRectMake(contentX, kMadnessHeaderH, contentW, bodyH);
+        [self layoutTabPagesForWidth:contentW];
     } completion:nil];
 
     [CATransaction begin];
@@ -1000,6 +1147,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.glassSheenLayer.frame = CGRectMake(0, 0, targetW, targetH);
     [CATransaction commit];
 
+    [self applySidebarStateAnimated:NO];
     [self selectTabIndex:self.selectedTabIndex animated:NO];
 }
 
