@@ -268,27 +268,6 @@ static CFAbsoluteTime g_dslqAutoExecuteLastEnqueue = 0;
 static uint64_t g_dslqAutoExecuteCmdClass = 0;
 static uint64_t g_dslqAutoExecuteCmdPool = 0;
 static int32_t g_dslqAutoExecuteCmdClassId = 0;
-static os_unfair_lock g_dslqAutoExecuteDbgLock = OS_UNFAIR_LOCK_INIT;
-static char g_dslqAutoExecuteDbg[96] = "BP:INIT";
-static uint32_t g_dslqAutoExecuteSentCount = 0;
-
-static void ds_lq_auto_execute_set_dbg(const char *fmt, ...) {
-    char tmp[96] = {};
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(tmp, sizeof(tmp), fmt, ap);
-    va_end(ap);
-    os_unfair_lock_lock(&g_dslqAutoExecuteDbgLock);
-    memcpy(g_dslqAutoExecuteDbg, tmp, sizeof(g_dslqAutoExecuteDbg));
-    os_unfair_lock_unlock(&g_dslqAutoExecuteDbgLock);
-}
-
-static void ds_lq_auto_execute_debug_status(char *buf, size_t len) {
-    if (!buf || len == 0) return;
-    os_unfair_lock_lock(&g_dslqAutoExecuteDbgLock);
-    strlcpy(buf, g_dslqAutoExecuteDbg, len);
-    os_unfair_lock_unlock(&g_dslqAutoExecuteDbgLock);
-}
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
@@ -3816,6 +3795,7 @@ static uint64_t ds_lq_find_message_pool(uint64_t targetClass,
         ? ds_lq_smite_static_class_id() : 0;
     uint64_t emptyCandidate = 0;
     int32_t emptyCandidateClassId = 0;
+    int32_t registeredClassIdOnly = 0;
     for (uint64_t repositoryIndex = 0;
          repositoryIndex < repositoryCount; repositoryIndex++) {
         uint64_t listView = ds_lq_managed_array_object(
@@ -3829,12 +3809,27 @@ static uint64_t ds_lq_find_message_pool(uint64_t targetClass,
             uint64_t wrapper = ds_lq_read_ptr(
                 wrapperList.items + kDSLienQuanManagedArrayDataOffset +
                 (uint64_t)i * sizeof(uint64_t));
-            uint64_t pool = wrapper ? ds_lq_read_ptr(wrapper + 0x18) : 0;
-            if (!pool) continue;
+            if (!wrapper) continue;
             int32_t wrapperClassId = 0;
             if (!ds_lq_read(wrapper + 0x08, &wrapperClassId,
                             sizeof(wrapperClassId)) || wrapperClassId <= 0)
                 continue;
+            uint64_t pool = ds_lq_read_ptr(wrapper + 0x18);
+            if (!pool) {
+                // Before the first manual cast, PoolWrapper already holds
+                // CLASS_ID (+0x08) and PoolType (+0x10, System.RuntimeType
+                // whose _impl @ +0x08 points to &targetClass->byval_arg).
+                if (!registeredClassIdOnly) {
+                    uint64_t poolType = ds_lq_read_ptr(wrapper + 0x10);
+                    uint64_t typeImpl = poolType
+                        ? ds_lq_read_ptr(poolType + 0x08) : 0;
+                    if (typeImpl == targetClass + 0x20ULL ||
+                        typeImpl == targetClass + 0x30ULL) {
+                        registeredClassIdOnly = wrapperClassId;
+                    }
+                }
+                continue;
+            }
             if (ds_lq_pool_element_class(pool) == targetClass) {
                 if (classIdOut) *classIdOut = wrapperClassId;
                 return pool;
@@ -3850,9 +3845,14 @@ static uint64_t ds_lq_find_message_pool(uint64_t targetClass,
             }
         }
     }
-    if (emptyCandidate && classIdOut)
-        *classIdOut = emptyCandidateClassId;
-    return emptyCandidate;
+    if (emptyCandidate) {
+        if (classIdOut) *classIdOut = emptyCandidateClassId;
+        return emptyCandidate;
+    }
+    if (registeredClassIdOnly && classIdOut) {
+        *classIdOut = registeredClassIdOnly;
+    }
+    return 0;
 }
 
 static uint64_t ds_lq_find_smite_message_pool(uint64_t targetClass,
@@ -4007,7 +4007,15 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
         if (!candidatePool) {
             candidatePool = ds_lq_find_smite_message_pool(
                 targetClass, &candidateClassId);
-            if (!candidatePool) return false;
+            if (!candidatePool) {
+                // Cold-start before the first manual cast: PoolWrapper has
+                // CLASS_ID registered, but its IObjectPool is still NULL.
+                if (candidateClassId > 0) {
+                    g_dslqAutoSmiteClassId = candidateClassId;
+                    break;
+                }
+                return false;
+            }
         }
         uint64_t candidateList = ds_lq_read_ptr(candidatePool + 0x08);
         DSLQManagedListState candidateState = {};
@@ -4035,7 +4043,8 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
         g_dslqAutoSmitePool = 0;
         g_dslqAutoSmiteClassId = 0;
     }
-    if (!targetPool) return false;
+    int32_t targetClassId = g_dslqAutoSmiteClassId;
+    if (!targetPool && targetClassId <= 0) return false;
 
     uint64_t oldMessageClass = targetClass;
     if (!message) {
@@ -4068,11 +4077,11 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
     uint64_t oldHolderRef = 0;
     uint32_t oldReqSeq = 0;
     uint8_t oldPayload[0x42] = {};
-    int32_t targetClassId = g_dslqAutoSmiteClassId;
     if (targetClassId <= 0 ||
         !ds_lq_read(message + 0x08, &oldUsingSeq, sizeof(oldUsingSeq)) ||
         !ds_lq_read(message + 0x10, &oldHolderRef, sizeof(oldHolderRef)) ||
-        !ds_lq_read(targetPool + 0x10, &oldReqSeq, sizeof(oldReqSeq)) ||
+        (targetPool && !ds_lq_read(targetPool + 0x10, &oldReqSeq,
+                                   sizeof(oldReqSeq))) ||
         !ds_lq_read(message + 0x18, oldPayload, sizeof(oldPayload)) ||
         ds_lq_read_ptr(message) != oldMessageClass ||
         !ds_lq_managed_list_unchanged(sourceState) ||
@@ -4080,9 +4089,9 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
         !ds_lq_managed_list_unchanged(frameState) ||
         ds_lq_read_ptr(pipe + 0x08) != frame) return false;
 
-    uint64_t holderRef = ds_lq_read_ptr(targetPool + 0x18);
-    uint32_t nextSeq = oldReqSeq + 1;
-    if (!nextSeq) nextSeq = 1;
+    uint64_t holderRef = targetPool ? ds_lq_read_ptr(targetPool + 0x18) : 0;
+    uint32_t nextSeq = targetPool ? (oldReqSeq + 1) : 0;
+    if (targetPool && !nextSeq) nextSeq = 1;
     uint64_t oldSourceMetadata = ds_lq_list_metadata(
         sourceState.size, sourceState.version);
     uint64_t newSourceMetadata = ds_lq_list_metadata(
@@ -4112,8 +4121,10 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
                              &oldUsingSeq, sizeof(oldUsingSeq));
         ds_debug_write_bytes(g_dslqVmMap, message + 0x10,
                              &oldHolderRef, sizeof(oldHolderRef));
-        ds_debug_write_bytes(g_dslqVmMap, targetPool + 0x10,
-                             &oldReqSeq, sizeof(oldReqSeq));
+        if (targetPool) {
+            ds_debug_write_bytes(g_dslqVmMap, targetPool + 0x10,
+                                 &oldReqSeq, sizeof(oldReqSeq));
+        }
         ds_debug_write_bytes(g_dslqVmMap, sourceList + 0x10,
                              &oldSourceMetadata, sizeof(oldSourceMetadata));
     };
@@ -4127,11 +4138,11 @@ static bool ds_lq_enqueue_skill_message(uint64_t framework,
     memcpy(payload + 0x34, &targetId, sizeof(targetId));
     memcpy(payload + 0x38, &slotType, sizeof(slotType));
     memcpy(payload + 0x3C, &skillId, sizeof(skillId));
-    bool objectReady = holderRef &&
+    bool objectReady = (!targetPool || holderRef) &&
         (!convertedDonor || ds_lq_write_verified(
             message, &targetClass, sizeof(targetClass))) &&
-        ds_lq_write_verified(targetPool + 0x10,
-                             &nextSeq, sizeof(nextSeq)) &&
+        (!targetPool || ds_lq_write_verified(
+            targetPool + 0x10, &nextSeq, sizeof(nextSeq))) &&
         ds_lq_write_verified(message + 0x08, &nextSeq, sizeof(nextSeq)) &&
         ds_lq_write_verified(message + 0x10, &holderRef, sizeof(holderRef)) &&
         ds_lq_write_verified(message + 0x18, payload, sizeof(payload));
@@ -4995,36 +5006,8 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
 
     DSLQExecuteState execState = {};
     DSLienQuanVInt3 hostLocation = {};
-    if (!ds_lq_read_execute_state(hostActor, false, &execState)) {
-        // Capture raw slot 5 metadata for diagnosis when execute isn't ready.
-        uint64_t sc = ds_lq_read_ptr(
-            hostActor + kDSLienQuanActorRootSkillControlOffset);
-        uint64_t slots = sc ? ds_lq_read_ptr(
-            sc + kDSLienQuanSkillSlotArrayOffset) : 0;
-        uint64_t s5 = ds_lq_managed_array_object(slots, 5);
-        int32_t st = -1, sid = 0, cdVal = -1;
-        uint8_t btype = 0;
-        if (s5) {
-            (void)ds_lq_read(s5 + kDSLienQuanSkillSlotTypeOffset, &st, sizeof(st));
-            DSLQLQCrypticInt32 cd = {};
-            if (ds_lq_read(s5 + kDSLienQuanSkillSlotCooldownOffset, &cd, sizeof(cd)))
-                cdVal = ds_lq_cryptic_int32_value(cd);
-            uint64_t sk = ds_lq_read_ptr(s5 + kDSLienQuanLogicSkillSlotSkillOffset);
-            if (sk) {
-                (void)ds_lq_read(sk + kDSLienQuanLogicSkillIdOffset, &sid, sizeof(sid));
-                uint64_t cfg = ds_lq_read_ptr(sk + kDSLienQuanSkillCfgDataOffset);
-                if (ds_lq_valid(cfg))
-                    (void)ds_lq_read(cfg + kDSLienQuanResSkillCfgTypeOffset, &btype, sizeof(btype));
-            }
-        }
-        ds_lq_auto_execute_set_dbg("BP:WAIT s=%d id=%d t=%u cd=%d",
-                                   st, sid, (unsigned)btype, cdVal);
-        return;
-    }
-    if (!ds_lq_read_actor_location(hostActor, &hostLocation)) {
-        ds_lq_auto_execute_set_dbg("BP:NOLOC");
-        return;
-    }
+    if (!ds_lq_read_execute_state(hostActor, false, &execState) ||
+        !ds_lq_read_actor_location(hostActor, &hostLocation)) return;
 
     // Confirm host is alive.
     uint64_t hostControl = ds_lq_read_ptr(
@@ -5040,10 +5023,6 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     uint64_t selectedActor = 0;
     int32_t selectedHp = INT32_MAX;
     int32_t selectedMaxHp = 0;
-    int32_t dbgClosestDist = 99999;
-    int32_t dbgClosestHp = 0;
-    int32_t dbgClosestMaxHp = 0;
-    int32_t dbgClosestDmg = 0;
     uint64_t mapperEpoch = ds_debug_shmem_epoch();
     os_unfair_lock_lock(&g_dslqLiveSourceLock);
     const DSLQLiveRenderSource &source = g_dslqLiveSource;
@@ -5062,25 +5041,16 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                 !ds_lq_location_valid(&motion.location)) continue;
             int64_t dx = (int64_t)motion.location.x - hostLocation.x;
             int64_t dz = (int64_t)motion.location.z - hostLocation.z;
-            int64_t distSq = dx * dx + dz * dz;
-            int32_t distMm = (int32_t)sqrt((double)distSq);
+            if (dx * dx + dz * dz > rangeSq) continue;
             DSLQLQCrypticInt32 rawHp = {};
             int32_t maxHp = 0;
-            bool hasHp = enemy.health.localFirst &&
-                ds_lq_copy_pinned_span(enemy.health, &rawHp, sizeof(rawHp));
-            bool hasMax = enemy.maxHealth.localFirst &&
-                ds_lq_copy_pinned_span(enemy.maxHealth, &maxHp, sizeof(maxHp));
-            int32_t hp = hasHp ? ds_lq_cryptic_int32_value(rawHp) : 0;
-            int64_t executeDamage = ds_lq_execute_damage(hp, maxHp, hasFenrir);
-            if (distMm < dbgClosestDist) {
-                dbgClosestDist = distMm;
-                dbgClosestHp = hp;
-                dbgClosestMaxHp = maxHp;
-                dbgClosestDmg = (int32_t)executeDamage;
-            }
-            if (distSq > rangeSq) continue;
-            if (!hasHp || !hasMax) continue;
+            if (!enemy.health.localFirst || !enemy.maxHealth.localFirst ||
+                !ds_lq_copy_pinned_span(enemy.health, &rawHp, sizeof(rawHp)) ||
+                !ds_lq_copy_pinned_span(enemy.maxHealth, &maxHp, sizeof(maxHp)))
+                continue;
+            int32_t hp = ds_lq_cryptic_int32_value(rawHp);
             if (hp <= 0 || maxHp <= hp) continue;
+            int64_t executeDamage = ds_lq_execute_damage(hp, maxHp, hasFenrir);
             if (hp > executeDamage) continue;
             if (hp < selectedHp) {
                 selectedActor = enemy.actor;
@@ -5090,13 +5060,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         }
     }
     os_unfair_lock_unlock(&g_dslqLiveSourceLock);
-    if (!selectedActor) {
-        ds_lq_auto_execute_set_dbg("BP:RDY f=%d d=%d hp=%d/%d dmg=%d s=%u",
-                                   hasFenrir ? 1 : 0, dbgClosestDist,
-                                   dbgClosestHp, dbgClosestMaxHp,
-                                   dbgClosestDmg, g_dslqAutoExecuteSentCount);
-        return;
-    }
+    if (!selectedActor) return;
 
     DSLQExecuteTarget confirmed = {};
     DSLQExecuteState verified = {};
@@ -5105,8 +5069,6 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         !ds_lq_execute_target_still_valid(selectedActor, hostLocation,
                                           selectedMaxHp, verified.rangeMm,
                                           hasFenrir, &confirmed)) {
-        ds_lq_auto_execute_set_dbg("BP:RECHK_FAIL hp=%d/%d",
-                                   selectedHp, selectedMaxHp);
         return;
     }
 
@@ -5174,15 +5136,7 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         }
     }
     if (sent) {
-        g_dslqAutoExecuteSentCount++;
         g_dslqAutoExecuteLastEnqueue = now;
-        ds_lq_auto_execute_set_dbg("BP:SENT#%u me=%u hp=%d/%d",
-                                   g_dslqAutoExecuteSentCount,
-                                   targetId, confirmed.hp, selectedMaxHp);
-    } else {
-        ds_lq_auto_execute_set_dbg("BP:ENQ_FAIL id=%d a=%u pool=%d",
-                                   verified.skillId, verified.rangeAppointType,
-                                   g_dslqAutoSmitePool ? 1 : 0);
     }
 }
 
