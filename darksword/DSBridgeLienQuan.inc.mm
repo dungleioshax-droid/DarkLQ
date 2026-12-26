@@ -5113,16 +5113,14 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     uint32_t hostObjectId = 0;
     (void)ds_lq_read(hostActor + kDSLienQuanActorRootObjectIdOffset,
                      &hostObjectId, sizeof(hostObjectId));
-    uint32_t preferredTargetId =
-        (verified.rangeAppointType == 0 && hostObjectId)
-        ? hostObjectId : confirmed.objectId;
+    // Bộc Phá (80108) is a self-centered AoE spell with dwRangeAppointType=1
+    // (Target): it targets SELF (hostObjectId) and deals 16% missing-HP true
+    // damage to all enemy heroes in 5m around self.
+    uint32_t targetId = hostObjectId ? hostObjectId : confirmed.objectId;
 
-    // Use the proven MsgRequestUseSkillTarget path first (identical to Auto
-    // Smite's LSharedProtoProxy.Handle_SendRequestUseSkillTarget). Only fall
-    // back to direct FrameSync commands if that enqueue fails.
     bool sent = ds_lq_enqueue_skill_message(
-        framework, hostPlayerId, preferredTargetId, verified.skillId, 5);
-    if (!sent && preferredTargetId != confirmed.objectId) {
+        framework, hostPlayerId, targetId, verified.skillId, 5);
+    if (!sent && targetId != confirmed.objectId) {
         sent = ds_lq_enqueue_skill_message(
             framework, hostPlayerId, confirmed.objectId, verified.skillId, 5);
     }
@@ -5178,10 +5176,9 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
     if (sent) {
         g_dslqAutoExecuteSentCount++;
         g_dslqAutoExecuteLastEnqueue = now;
-        ds_lq_auto_execute_set_dbg("BP:SENT#%u id=%d a=%u hp=%d/%d",
+        ds_lq_auto_execute_set_dbg("BP:SENT#%u me=%u hp=%d/%d",
                                    g_dslqAutoExecuteSentCount,
-                                   verified.skillId, verified.rangeAppointType,
-                                   confirmed.hp, selectedMaxHp);
+                                   targetId, confirmed.hp, selectedMaxHp);
     } else {
         ds_lq_auto_execute_set_dbg("BP:ENQ_FAIL id=%d a=%u pool=%d",
                                    verified.skillId, verified.rangeAppointType,
