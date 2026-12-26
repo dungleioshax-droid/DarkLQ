@@ -4889,20 +4889,16 @@ static bool ds_lq_execute_target_still_valid(
     DSLienQuanActorMeta meta = {};
     DSLienQuanVInt3 location = {};
     uint8_t recycled = 1;
-    uint8_t destroyed = 0;
     uint32_t objectId = 0;
     int32_t behavior = 0;
     uint64_t value = ds_lq_read_ptr(
         actor + kDSLienQuanActorRootValueComponentOffset);
     uint64_t actorControl = ds_lq_read_ptr(
         actor + kDSLienQuanActorRootControlOffset);
-    uint64_t gameObject = ds_lq_read_ptr(
-        actor + kDSLienQuanActorRootGameObjectOffset);
-    DSLQLQCrypticInt32 hpBefore = {};
-    DSLQLQCrypticInt32 hpAfter = {};
+    DSLQLQCrypticInt32 rawHp = {};
     if (!value ||
         !ds_lq_read(value + kDSLienQuanCrypticHpOffset,
-                    &hpBefore, sizeof(hpBefore)) ||
+                    &rawHp, sizeof(rawHp)) ||
         !ds_lq_read(actor + kDSLienQuanActorRootMetaOffset,
                     &meta, sizeof(meta)) || meta.actorType != 0 ||
         !ds_lq_read_actor_location(actor, &location) ||
@@ -4910,17 +4906,11 @@ static bool ds_lq_execute_target_still_valid(
                     &objectId, sizeof(objectId)) || !objectId ||
         !ds_lq_read(actor + kDSLienQuanActorRootRecycledOffset,
                     &recycled, sizeof(recycled)) || recycled ||
-        (gameObject &&
-         ds_lq_read(gameObject + kDSLienQuanEngineGameObjectDestroyedOffset,
-                    &destroyed, sizeof(destroyed)) && destroyed) ||
         (actorControl &&
          ds_lq_read(actorControl + kDSLienQuanObjWrapperBehaviorOffset,
                     &behavior, sizeof(behavior)) &&
-         (behavior == 1 || behavior == 27)) ||
-        !ds_lq_read(value + kDSLienQuanCrypticHpOffset,
-                    &hpAfter, sizeof(hpAfter)) ||
-        memcmp(&hpBefore, &hpAfter, sizeof(hpBefore)) != 0) return false;
-    int32_t hp = ds_lq_cryptic_int32_value(hpAfter);
+         (behavior == 1 || behavior == 27))) return false;
+    int32_t hp = ds_lq_cryptic_int32_value(rawHp);
     if (hp <= 0 || hp >= maxHp) return false;
     // Execute (Bộc Phá, 80108): 16% of target's missing HP as true damage.
     int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL + 99LL) / 100LL;
@@ -4954,6 +4944,20 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
         g_dslqAutoExecuteCmdClass = 0;
         g_dslqAutoExecuteCmdPool = 0;
         g_dslqAutoExecuteCmdClassId = 0;
+    }
+
+    // Preload MsgRequestUseSkillTarget pool (same proven EnginePipe path as
+    // Auto Smite) so Execute fires immediately without a repository walk.
+    uint64_t smiteClass = ds_lq_read_ptr(
+        ds_lq_addr(kDSLienQuanMsgUseSkillTargetTypeInfoRva));
+    if (smiteClass && smiteClass != g_dslqAutoSmiteTargetClass) {
+        g_dslqAutoSmiteTargetClass = smiteClass;
+        g_dslqAutoSmitePool = 0;
+        g_dslqAutoSmiteClassId = 0;
+    }
+    if (smiteClass && !g_dslqAutoSmitePool) {
+        g_dslqAutoSmitePool = ds_lq_find_smite_message_pool(
+            smiteClass, &g_dslqAutoSmiteClassId);
     }
 
     DSLQExecuteState execState = {};
@@ -5023,61 +5027,58 @@ static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
                                           &confirmed))
         return;
 
-    bool sent = false;
-    if (verified.rangeAppointType == 3) {
-        // SkillRangeAppointType.Directional -> MsgUseDirectionalSkillCommand
-        float dx = (float)((int64_t)confirmed.location.x - hostLocation.x);
-        float dz = (float)((int64_t)confirmed.location.z - hostLocation.z);
-        int32_t deg = (int32_t)llroundf(atan2f(dz, dx) * (180.0f / (float)M_PI));
-        deg = ((deg % 360) + 360) % 360;
-        struct {
-            int16_t degree;
-            int16_t pad;
-            int32_t slotType;
-            int32_t skillId;
-            uint8_t isTouchUse;
-            uint8_t pad2[3];
-        } dirTail = { (int16_t)deg, 0, 5, verified.skillId, 0, {0, 0, 0} };
-        sent = ds_lq_enqueue_frame_sync_cmd(
-            framework, hostPlayerId,
-            kDSLienQuanMsgUseDirectionalSkillTypeInfoRva, 2,
-            &dirTail, sizeof(dirTail));
-    } else if (verified.rangeAppointType == 2) {
-        // SkillRangeAppointType.Pos -> MsgUsePositionSkillCommand
-        struct {
-            int32_t posX;
-            int32_t posY;
-            int32_t slotType;
-            int32_t skillId;
-            uint8_t isTouchUse;
-            uint8_t pad[3];
-        } posTail = {
-            confirmed.location.x, confirmed.location.z,
-            5, verified.skillId, 0, {0, 0, 0}
-        };
-        sent = ds_lq_enqueue_frame_sync_cmd(
-            framework, hostPlayerId,
-            kDSLienQuanMsgUsePositionSkillTypeInfoRva, 3,
-            &posTail, sizeof(posTail));
-    } else {
-        // SkillRangeAppointType.Auto (0) or Target (1):
-        // Try MsgUseObjectiveSkillCommand directly, then fallback to
-        // MsgRequestUseSkillTarget.
-        struct {
-            uint32_t objectId;
-            int32_t slotType;
-            int32_t skillId;
-            uint8_t useAdvanceSelect;
-            uint8_t pad[3];
-        } objTail = { confirmed.objectId, 5, verified.skillId, 0, {0, 0, 0} };
-        sent = ds_lq_enqueue_frame_sync_cmd(
-            framework, hostPlayerId,
-            kDSLienQuanMsgUseObjectiveSkillTypeInfoRva, 1,
-            &objTail, sizeof(objTail));
-        if (!sent) {
-            sent = ds_lq_enqueue_skill_message(
-                framework, hostPlayerId, confirmed.objectId,
-                verified.skillId, 5);
+    // Use the proven MsgRequestUseSkillTarget path first (identical to Auto
+    // Smite's LSharedProtoProxy.Handle_SendRequestUseSkillTarget). Only fall
+    // back to direct FrameSync commands if that enqueue fails.
+    bool sent = ds_lq_enqueue_skill_message(
+        framework, hostPlayerId, confirmed.objectId, verified.skillId, 5);
+    if (!sent) {
+        if (verified.rangeAppointType == 3) {
+            float dx = (float)((int64_t)confirmed.location.x - hostLocation.x);
+            float dz = (float)((int64_t)confirmed.location.z - hostLocation.z);
+            int32_t deg = (int32_t)llroundf(
+                atan2f(dz, dx) * (180.0f / (float)M_PI));
+            deg = ((deg % 360) + 360) % 360;
+            struct {
+                int16_t degree;
+                int16_t pad;
+                int32_t slotType;
+                int32_t skillId;
+                uint8_t isTouchUse;
+                uint8_t pad2[3];
+            } dirTail = { (int16_t)deg, 0, 5, verified.skillId, 0, {0, 0, 0} };
+            sent = ds_lq_enqueue_frame_sync_cmd(
+                framework, hostPlayerId,
+                kDSLienQuanMsgUseDirectionalSkillTypeInfoRva, 2,
+                &dirTail, sizeof(dirTail));
+        } else if (verified.rangeAppointType == 2) {
+            struct {
+                int32_t posX;
+                int32_t posY;
+                int32_t slotType;
+                int32_t skillId;
+                uint8_t isTouchUse;
+                uint8_t pad[3];
+            } posTail = {
+                confirmed.location.x, confirmed.location.z,
+                5, verified.skillId, 0, {0, 0, 0}
+            };
+            sent = ds_lq_enqueue_frame_sync_cmd(
+                framework, hostPlayerId,
+                kDSLienQuanMsgUsePositionSkillTypeInfoRva, 3,
+                &posTail, sizeof(posTail));
+        } else {
+            struct {
+                uint32_t objectId;
+                int32_t slotType;
+                int32_t skillId;
+                uint8_t useAdvanceSelect;
+                uint8_t pad[3];
+            } objTail = { confirmed.objectId, 5, verified.skillId, 0, {0, 0, 0} };
+            sent = ds_lq_enqueue_frame_sync_cmd(
+                framework, hostPlayerId,
+                kDSLienQuanMsgUseObjectiveSkillTypeInfoRva, 1,
+                &objTail, sizeof(objTail));
         }
     }
     if (sent) {
