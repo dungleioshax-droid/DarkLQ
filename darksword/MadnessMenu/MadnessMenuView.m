@@ -91,6 +91,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) UILabel *headerCamera;
 @property (nonatomic, strong) MenuToggleButton *btnAutoSmite;
 @property (nonatomic, strong) MenuToggleButton *btnBossOnly;
+@property (nonatomic, strong) MenuToggleButton *btnAutoExecute;
 @property (nonatomic, strong) MenuToggleButton *btnCamZoom;
 @property (nonatomic, strong) MenuToggleButton *btnResetAll;
 @property (nonatomic, strong) MenuSliderRow *sliderCamZoom;
@@ -118,6 +119,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     BOOL showSummoner = [defaults boolForKey:kDSHostedShowSummonerEnabledKey];
     BOOL autoSmite = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
+    BOOL autoExecute = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
     BOOL aimElsu = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
     int32_t aimElsuMode = (int32_t)[defaults integerForKey:kDSHostedAimElsuTargetModeKey];
     BOOL camEnabled = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
@@ -130,6 +132,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_show_summoner_set(showSummoner);
     ds_lq_auto_smite_set(autoSmite);
     ds_lq_auto_smite_objectives_only_set(bossOnly);
+    ds_lq_auto_execute_set(autoExecute);
     ds_lq_aim_elsu_set(aimElsu);
     ds_lq_aim_elsu_target_mode_set(aimElsuMode);
     ds_lq_camera_zoom_set(camEnabled, initialZoom);
@@ -572,9 +575,10 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     // Tab 2: MISC
     self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
     self.btnBossOnly.frame = CGRectMake(x1, 26, colW, btnH);
-    self.btnCamZoom.frame = CGRectMake(x0, 88, colW, btnH);
-    self.btnResetAll.frame = CGRectMake(x1, 88, colW, btnH);
-    self.sliderCamZoom.frame = CGRectMake(x0, 126, fullW, 28);
+    self.btnAutoExecute.frame = CGRectMake(x0, 62, fullW, btnH);
+    self.btnCamZoom.frame = CGRectMake(x0, 124, colW, btnH);
+    self.btnResetAll.frame = CGRectMake(x1, 124, colW, btnH);
+    self.sliderCamZoom.frame = CGRectMake(x0, 162, fullW, 28);
 }
 
 - (void)applySidebarStateAnimated:(BOOL)animated {
@@ -857,9 +861,16 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_lq_auto_smite_objectives_only_set(isOn);
     };
 
-    self.headerCamera = [self addSectionHeader:@"CAMERA & HỆ THỐNG" atY:66.0 inView:pageMisc];
+    self.btnAutoExecute = [self btn:@"AUTO BỘC PHÁ" frame:CGRectMake(x0, 62, fullW, btnH) inView:pageMisc italic:NO];
+    self.btnAutoExecute.on = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
+    self.btnAutoExecute.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAutoExecuteEnabledKey];
+        ds_lq_auto_execute_set(isOn);
+    };
 
-    self.btnCamZoom = [self btn:@"CAM XA" frame:CGRectMake(x0, 88, colW, btnH) inView:pageMisc italic:NO];
+    self.headerCamera = [self addSectionHeader:@"CAMERA & HỆ THỐNG" atY:102.0 inView:pageMisc];
+
+    self.btnCamZoom = [self btn:@"CAM XA" frame:CGRectMake(x0, 124, colW, btnH) inView:pageMisc italic:NO];
     self.btnCamZoom.on = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
     self.btnCamZoom.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedCamZoomEnabledKey];
@@ -868,7 +879,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_lq_camera_zoom_set(isOn, z);
     };
 
-    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x1, 88, colW, btnH) inView:pageMisc italic:NO];
+    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x1, 124, colW, btnH) inView:pageMisc italic:NO];
     self.btnResetAll.on = NO;
     self.btnResetAll.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -881,7 +892,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     if (!isfinite(initialZoom)) initialZoom = 1.0f;
     initialZoom = fminf(fmaxf(initialZoom, kDSHostedCamZoomMin), kDSHostedCamZoomMax);
 
-    self.sliderCamZoom = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 126, fullW, 28)
+    self.sliderCamZoom = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 162, fullW, 28)
                                                           min:kDSHostedCamZoomMin
                                                           max:kDSHostedCamZoomMax
                                                         value:initialZoom
@@ -965,6 +976,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnShowSummoner setTitle:@"PHỤ TRỢ" forState:UIControlStateNormal];
         [self.btnAutoSmite setTitle:@"AUTO TRỪNG TRỊ" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
+        [self.btnAutoExecute setTitle:@"AUTO BỘC PHÁ" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
         [self.btnAimElsuLowPct setTitle:@"% MÁU THẤP" forState:UIControlStateNormal];
@@ -988,6 +1000,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnShowSummoner setTitle:@"SUMMONER" forState:UIControlStateNormal];
         [self.btnAutoSmite setTitle:@"AUTO SMITE" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
+        [self.btnAutoExecute setTitle:@"AUTO EXECUTE" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
         [self.btnAimElsuLowPct setTitle:@"LOWEST % HP" forState:UIControlStateNormal];
@@ -1007,6 +1020,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
+    [defaults setBool:NO forKey:kDSHostedAutoExecuteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAimElsuEnabledKey];
     [defaults setInteger:kDSLQAimElsuTargetModeDefault forKey:kDSHostedAimElsuTargetModeKey];
     [defaults setBool:NO forKey:kDSHostedCamZoomEnabledKey];
@@ -1016,6 +1030,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnShowSummoner.on = YES;
     self.btnAutoSmite.on = NO;
     self.btnBossOnly.on = NO;
+    self.btnAutoExecute.on = NO;
     self.btnCamZoom.on = NO;
     self.btnAimElsu.on = NO;
     self.btnAimElsuLowPct.on = NO;
@@ -1028,6 +1043,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_show_summoner_set(true);
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
+    ds_lq_auto_execute_set(false);
     ds_lq_aim_elsu_set(false);
     ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
     ds_lq_camera_zoom_set(false, 1.0f);

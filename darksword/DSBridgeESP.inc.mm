@@ -749,6 +749,7 @@ static float ds_lq_camera_zoom_value(void);
 static void ds_lq_camera_zoom_set(bool enabled, float value);
 static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
+static void ds_lq_auto_execute_set(bool enabled);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
 enum : int32_t {
@@ -773,6 +774,7 @@ static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
     @"lq_auto_smite_objectives_only";
+static NSString * const kDSHostedAutoExecuteEnabledKey = @"lq_auto_execute_enabled";
 static NSString * const kDSHostedAimElsuEnabledKey = @"lq_aim_elsu_enabled";
 static NSString * const kDSHostedAimElsuTargetModeKey =
     @"lq_aim_elsu_target_mode";

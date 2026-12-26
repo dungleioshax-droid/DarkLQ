@@ -252,6 +252,11 @@ static float g_dslqCamZoomExtraWritten = NAN;
 static float g_dslqCamZoomExtraContribution = 0.0f;
 static std::atomic<bool> g_dslqAutoSmiteEnabled(false);
 static std::atomic<bool> g_dslqAutoSmiteObjectivesOnly(false);
+static std::atomic<bool> g_dslqAutoExecuteEnabled(false);
+static bool g_dslqAutoExecuteLoadedDefaults = false;
+static uint64_t g_dslqAutoExecuteHostActor = 0;
+static uint32_t g_dslqAutoExecuteHostPlayerId = 0;
+static CFAbsoluteTime g_dslqAutoExecuteLastEnqueue = 0;
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
@@ -1313,6 +1318,9 @@ static void ds_lq_reset_runtime_cache(void) {
     g_dslqSmiteSlayerPenaltyUntil = 0;
     g_dslqSmitePenaltyNegativeUntil = 0;
     g_dslqAutoSmiteWasEnabled = false;
+    g_dslqAutoExecuteHostActor = 0;
+    g_dslqAutoExecuteHostPlayerId = 0;
+    g_dslqAutoExecuteLastEnqueue = 0;
     g_dslqCachedViewportValid = false;
     memset(g_dslqCachedViewport, 0, sizeof(g_dslqCachedViewport));
     g_dslqRosterLocked = false;
@@ -1427,6 +1435,12 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled) {
     g_dslqAutoSmiteObjectivesOnly.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults
         setBool:enabled forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
+}
+
+static void ds_lq_auto_execute_set(bool enabled) {
+    g_dslqAutoExecuteEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults
+        setBool:enabled forKey:kDSHostedAutoExecuteEnabledKey];
 }
 
 static bool ds_lq_aim_elsu_enabled(void) {
@@ -3397,6 +3411,11 @@ static bool ds_lq_is_smite_id(int32_t skillId) {
     return normalized == 80104 || normalized == 80116;
 }
 
+static bool ds_lq_is_execute_id(int32_t skillId) {
+    int32_t normalized = ds_lq_normalize_smite_id(skillId);
+    return normalized == 80108;
+}
+
 static bool ds_lq_host_has_fenrir(uint64_t hostActor) {
     uint64_t equip = ds_lq_read_ptr(hostActor + 0x328);
     uint64_t equips = equip ? ds_lq_read_ptr(equip + 0x48) : 0;
@@ -4517,6 +4536,213 @@ static void ds_lq_aim_elsu_tick(CFAbsoluteTime now, uint64_t hostActor) {
     if (active) {
         ds_lq_aim_elsu_ensure_fast_timer();
         ds_lq_aim_elsu_write_once(hostActor, indicator, maxRange);
+    }
+}
+
+static bool ds_lq_read_execute_state(uint64_t hostActor,
+                                     bool verifyVisual,
+                                     int32_t *skillIdOut) {
+    if (skillIdOut) *skillIdOut = 0;
+    if (!skillIdOut || !hostActor) return false;
+    uint64_t skillControl = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootSkillControlOffset);
+    uint64_t slots = skillControl ? ds_lq_read_ptr(
+        skillControl + kDSLienQuanSkillSlotArrayOffset) : 0;
+    uint64_t slot = ds_lq_managed_array_object(slots, 5);
+    int32_t slotType = -1;
+    DSLQLQCrypticInt32 cooldown = {};
+    uint64_t skill = slot ? ds_lq_read_ptr(
+        slot + kDSLienQuanLogicSkillSlotSkillOffset) : 0;
+    int32_t skillId = 0;
+    if (!slot || !skill ||
+        !ds_lq_read(slot + kDSLienQuanSkillSlotTypeOffset,
+                    &slotType, sizeof(slotType)) || slotType != 5 ||
+        !ds_lq_read(slot + kDSLienQuanSkillSlotCooldownOffset,
+                    &cooldown, sizeof(cooldown)) ||
+        ds_lq_cryptic_int32_value(cooldown) != 0 ||
+        !ds_lq_read(skill + kDSLienQuanLogicSkillIdOffset,
+                    &skillId, sizeof(skillId)) ||
+        !ds_lq_is_execute_id(skillId))
+        return false;
+
+    if (verifyVisual) {
+        uint64_t linker = ds_lq_find_host_actor_linker(hostActor);
+        uint64_t visualControl = linker ? ds_lq_read_ptr(
+            linker + kDSLienQuanActorLinkerSkillControlOffset) : 0;
+        uint64_t visualSlots = visualControl ? ds_lq_read_ptr(
+            visualControl + kDSLienQuanVisualSkillSlotArrayOffset) : 0;
+        uint64_t visualSlot = ds_lq_managed_array_object(visualSlots, 5);
+        if (!visualSlot) return false;
+        int32_t visualType = -1;
+        uint64_t visualSkill = ds_lq_read_ptr(
+            visualSlot + kDSLienQuanVisualSkillSlotSkillOffset);
+        int32_t visualSkillId = 0;
+        if (!visualSkill ||
+            !ds_lq_read(visualSlot + kDSLienQuanVisualSkillSlotTypeOffset,
+                        &visualType, sizeof(visualType)) || visualType != 5 ||
+            !ds_lq_read(visualSkill + kDSLienQuanVisualSkillIdOffset,
+                        &visualSkillId, sizeof(visualSkillId)) ||
+            !ds_lq_is_execute_id(visualSkillId))
+            return false;
+        skillId = visualSkillId;
+    }
+    *skillIdOut = skillId;
+    return true;
+}
+
+static bool ds_lq_execute_target_still_valid(
+    uint64_t actor, const DSLienQuanVInt3 &hostLocation, int32_t maxHp,
+    DSLQSmiteTarget *out) {
+    if (out) *out = {};
+    if (!actor || maxHp <= 0) return false;
+    DSLienQuanActorMeta meta = {};
+    DSLienQuanVInt3 location = {};
+    uint8_t recycled = 1;
+    uint8_t destroyed = 1;
+    uint32_t objectId = 0;
+    int32_t behavior = 0;
+    uint64_t value = ds_lq_read_ptr(
+        actor + kDSLienQuanActorRootValueComponentOffset);
+    uint64_t actorControl = ds_lq_read_ptr(
+        actor + kDSLienQuanActorRootControlOffset);
+    uint64_t gameObject = ds_lq_read_ptr(
+        actor + kDSLienQuanActorRootGameObjectOffset);
+    DSLQLQCrypticInt32 hpBefore = {};
+    DSLQLQCrypticInt32 hpAfter = {};
+    if (!value || !gameObject ||
+        !ds_lq_read(value + kDSLienQuanCrypticHpOffset,
+                    &hpBefore, sizeof(hpBefore)) ||
+        !ds_lq_read(actor + kDSLienQuanActorRootMetaOffset,
+                    &meta, sizeof(meta)) || meta.actorType != 0 ||
+        !ds_lq_read_actor_location(actor, &location) ||
+        !ds_lq_read(actor + kDSLienQuanActorRootObjectIdOffset,
+                    &objectId, sizeof(objectId)) || !objectId ||
+        !ds_lq_read(actor + kDSLienQuanActorRootRecycledOffset,
+                    &recycled, sizeof(recycled)) || recycled ||
+        !ds_lq_read(gameObject + kDSLienQuanEngineGameObjectDestroyedOffset,
+                    &destroyed, sizeof(destroyed)) || destroyed ||
+        (actorControl &&
+         ds_lq_read(actorControl + kDSLienQuanObjWrapperBehaviorOffset,
+                    &behavior, sizeof(behavior)) &&
+         (behavior == 1 || behavior == 27)) ||
+        !ds_lq_read(value + kDSLienQuanCrypticHpOffset,
+                    &hpAfter, sizeof(hpAfter)) ||
+        memcmp(&hpBefore, &hpAfter, sizeof(hpBefore)) != 0) return false;
+    int32_t hp = ds_lq_cryptic_int32_value(hpAfter);
+    if (hp <= 0 || hp >= maxHp) return false;
+    // Execute (Bộc Phá, 80108): 16% of target's missing HP as true damage
+    // within 5.0m (use 4.8m conservative radius to avoid edge whiffs).
+    int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL) / 100LL;
+    int64_t dx = (int64_t)location.x - hostLocation.x;
+    int64_t dz = (int64_t)location.z - hostLocation.z;
+    static const int64_t kExecuteRangeSquared = 4800LL * 4800LL;
+    if (hp > executeDamage || dx * dx + dz * dz > kExecuteRangeSquared)
+        return false;
+    if (out) *out = {actor, objectId, hp};
+    return true;
+}
+
+static void ds_lq_auto_execute_tick(CFAbsoluteTime now, uint64_t framework,
+                                    uint64_t hostActor,
+                                    uint32_t hostPlayerId) {
+    if (!g_dslqAutoExecuteLoadedDefaults) {
+        g_dslqAutoExecuteLoadedDefaults = true;
+        bool enabled = [NSUserDefaults.standardUserDefaults
+            boolForKey:kDSHostedAutoExecuteEnabledKey];
+        g_dslqAutoExecuteEnabled.store(enabled, std::memory_order_release);
+    }
+    if (!g_dslqAutoExecuteEnabled.load(std::memory_order_acquire)) return;
+    if (!framework || !hostActor || !hostPlayerId ||
+        now - g_dslqAutoExecuteLastEnqueue < 0.30) return;
+
+    if (hostActor != g_dslqAutoExecuteHostActor ||
+        hostPlayerId != g_dslqAutoExecuteHostPlayerId) {
+        g_dslqAutoExecuteHostActor = hostActor;
+        g_dslqAutoExecuteHostPlayerId = hostPlayerId;
+        g_dslqAutoExecuteLastEnqueue = 0;
+    }
+
+    // Ensure MsgRequestUseSkillTarget pool is preloaded even if Auto Smite is off.
+    uint64_t targetClass = ds_lq_read_ptr(
+        ds_lq_addr(kDSLienQuanMsgUseSkillTargetTypeInfoRva));
+    if (targetClass && targetClass != g_dslqAutoSmiteTargetClass) {
+        g_dslqAutoSmiteTargetClass = targetClass;
+        g_dslqAutoSmitePool = 0;
+        g_dslqAutoSmiteClassId = 0;
+    }
+    if (!targetClass) return;
+    if (!g_dslqAutoSmitePool) {
+        g_dslqAutoSmitePool = ds_lq_find_smite_message_pool(
+            targetClass, &g_dslqAutoSmiteClassId);
+    }
+
+    int32_t execSkillId = 0;
+    DSLienQuanVInt3 hostLocation = {};
+    if (!ds_lq_read_execute_state(hostActor, false, &execSkillId) ||
+        !ds_lq_read_actor_location(hostActor, &hostLocation)) return;
+
+    // Confirm host is alive.
+    uint64_t hostControl = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootControlOffset);
+    int32_t hostBehavior = 0;
+    if (hostControl &&
+        ds_lq_read(hostControl + kDSLienQuanObjWrapperBehaviorOffset,
+                   &hostBehavior, sizeof(hostBehavior)) &&
+        (hostBehavior == 1 || hostBehavior == 27)) return;
+
+    uint64_t selectedActor = 0;
+    int32_t selectedHp = INT32_MAX;
+    int32_t selectedMaxHp = 0;
+    uint64_t mapperEpoch = ds_debug_shmem_epoch();
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    const DSLQLiveRenderSource &source = g_dslqLiveSource;
+    if (source.ready && source.mapperEpoch == mapperEpoch &&
+        source.matchEpoch == g_dslqMatchEpoch) {
+        int count = MIN(MAX(source.enemyCount, 0), kDSLQMaxEnemies);
+        for (int i = 0; i < count; i++) {
+            const DSLQEnemyReadSource &enemy = source.enemies[i];
+            int32_t behavior = 0;
+            if (enemy.behavior.localFirst &&
+                ds_lq_copy_pinned_span(enemy.behavior, &behavior,
+                                       sizeof(behavior)) &&
+                (behavior == 1 || behavior == 27)) continue;
+            DSLQActorMotion motion = {};
+            if (!ds_lq_copy_coherent_motion(enemy.motion, &motion) ||
+                !ds_lq_location_valid(&motion.location)) continue;
+            int64_t dx = (int64_t)motion.location.x - hostLocation.x;
+            int64_t dz = (int64_t)motion.location.z - hostLocation.z;
+            if (dx * dx + dz * dz > 4800LL * 4800LL) continue;
+            DSLQLQCrypticInt32 rawHp = {};
+            int32_t maxHp = 0;
+            if (!enemy.health.localFirst || !enemy.maxHealth.localFirst ||
+                !ds_lq_copy_pinned_span(enemy.health, &rawHp, sizeof(rawHp)) ||
+                !ds_lq_copy_pinned_span(enemy.maxHealth, &maxHp, sizeof(maxHp)))
+                continue;
+            int32_t hp = ds_lq_cryptic_int32_value(rawHp);
+            if (hp <= 0 || maxHp <= hp) continue;
+            int64_t executeDamage = ((int64_t)(maxHp - hp) * 16LL) / 100LL;
+            if (hp > executeDamage) continue;
+            if (hp < selectedHp) {
+                selectedActor = enemy.actor;
+                selectedHp = hp;
+                selectedMaxHp = maxHp;
+            }
+        }
+    }
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+    if (!selectedActor) return;
+
+    DSLQSmiteTarget confirmed = {};
+    int32_t verifiedSkillId = 0;
+    if (!ds_lq_read_execute_state(hostActor, true, &verifiedSkillId) ||
+        !ds_lq_read_actor_location(hostActor, &hostLocation) ||
+        !ds_lq_execute_target_still_valid(selectedActor, hostLocation,
+                                          selectedMaxHp, &confirmed))
+        return;
+
+    if (ds_lq_enqueue_skill_message(framework, hostPlayerId,
+                                    confirmed.objectId, verifiedSkillId, 5)) {
+        g_dslqAutoExecuteLastEnqueue = now;
     }
 }
 
@@ -6418,6 +6644,7 @@ static void ds_lq_tick(void) {
     uint64_t autoSmiteFramework = framework
         ? framework : g_dslqCachedFramework;
     ds_lq_auto_smite_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
+    ds_lq_auto_execute_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
     ds_lq_aim_elsu_tick(now, hostActor);
 }
 
