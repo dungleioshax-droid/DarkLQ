@@ -85,6 +85,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) MenuToggleButton *btnAimElsu;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuLowPct;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuLowHp;
+@property (nonatomic, strong) MenuToggleButton *btnAimElsuNearAim;
 
 // Tab 2: Misc widgets
 @property (nonatomic, strong) UILabel *headerMisc;
@@ -571,6 +572,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAimElsu.frame = CGRectMake(x0, 26, fullW, 34);
     self.btnAimElsuLowPct.frame = CGRectMake(x0, 96, colW, 32);
     self.btnAimElsuLowHp.frame = CGRectMake(x1, 96, colW, 32);
+    self.btnAimElsuNearAim.frame = CGRectMake(x0, 136, fullW, 32);
 
     // Tab 2: MISC
     self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
@@ -820,6 +822,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAimElsuLowPct.onToggle = ^(BOOL isOn) {
         if (isOn) {
             weakSelf.btnAimElsuLowHp.on = NO;
+            weakSelf.btnAimElsuNearAim.on = NO;
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeLowestHpPct);
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
@@ -831,7 +834,20 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAimElsuLowHp.onToggle = ^(BOOL isOn) {
         if (isOn) {
             weakSelf.btnAimElsuLowPct.on = NO;
+            weakSelf.btnAimElsuNearAim.on = NO;
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeLowestHp);
+        } else {
+            ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
+        }
+    };
+
+    self.btnAimElsuNearAim = [self btn:@"GẦN TIA NGẮM" frame:CGRectMake(x0, 136, fullW, 32) inView:pageAim italic:NO];
+    self.btnAimElsuNearAim.on = (aimElsuMode == kDSLQAimElsuTargetModeNearestAim);
+    self.btnAimElsuNearAim.onToggle = ^(BOOL isOn) {
+        if (isOn) {
+            weakSelf.btnAimElsuLowPct.on = NO;
+            weakSelf.btnAimElsuLowHp.on = NO;
+            ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeNearestAim);
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
         }
@@ -981,6 +997,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
         [self.btnAimElsuLowPct setTitle:@"% MÁU THẤP" forState:UIControlStateNormal];
         [self.btnAimElsuLowHp setTitle:@"MÁU THẤP NHẤT" forState:UIControlStateNormal];
+        [self.btnAimElsuNearAim setTitle:@"GẦN TIA NGẮM" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"ĐẶT LẠI MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
 
@@ -1005,6 +1022,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
         [self.btnAimElsuLowPct setTitle:@"LOWEST % HP" forState:UIControlStateNormal];
         [self.btnAimElsuLowHp setTitle:@"LOWEST HP" forState:UIControlStateNormal];
+        [self.btnAimElsuNearAim setTitle:@"NEAREST AIM" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"RESET MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
 
@@ -1035,6 +1053,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAimElsu.on = NO;
     self.btnAimElsuLowPct.on = NO;
     self.btnAimElsuLowHp.on = NO;
+    self.btnAimElsuNearAim.on = NO;
     [self.sliderCamZoom setSliderValue:1.0f];
     [self.sliderMapX setSliderValue:0.0f];
     [self.sliderMapY setSliderValue:0.0f];

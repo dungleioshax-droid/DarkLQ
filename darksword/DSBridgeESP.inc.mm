@@ -756,6 +756,7 @@ enum : int32_t {
     kDSLQAimElsuTargetModeDefault = 0,
     kDSLQAimElsuTargetModeLowestHpPct = 1,
     kDSLQAimElsuTargetModeLowestHp = 2,
+    kDSLQAimElsuTargetModeNearestAim = 3,
 };
 static int32_t ds_lq_aim_elsu_target_mode(void);
 static void ds_lq_aim_elsu_target_mode_set(int32_t mode);

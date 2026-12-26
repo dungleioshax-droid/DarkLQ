@@ -113,7 +113,9 @@ static const uint64_t kDSLienQuanVisualSkillSlotSkillOffset = 0xB8ULL;
 // dump.cs: Assets.Scripts.GameLogic.SkillSlot.skillIndicator @ 0xC0.
 static const uint64_t kDSLienQuanVisualSkillSlotIndicatorOffset = 0xC0ULL;
 // dump.cs: SkillControlIndicator:
-//   useSkillPosition @ 0x2C, useSkillDirection @ 0x38, bSkillBtnDrag @ 0x110.
+//   useOffsetPosition @ 0x20, useSkillPosition @ 0x2C,
+//   useSkillDirection @ 0x38, bSkillBtnDrag @ 0x110.
+static const uint64_t kDSLienQuanIndicatorUseOffsetPosOffset = 0x20ULL;
 static const uint64_t kDSLienQuanIndicatorUseSkillPosOffset = 0x2CULL;
 static const uint64_t kDSLienQuanIndicatorUseSkillDirOffset = 0x38ULL;
 static const uint64_t kDSLienQuanIndicatorBtnDragOffset = 0x110ULL;
@@ -1462,7 +1464,7 @@ static int32_t ds_lq_aim_elsu_target_mode(void) {
 
 static void ds_lq_aim_elsu_target_mode_set(int32_t mode) {
     if (mode < kDSLQAimElsuTargetModeDefault ||
-        mode > kDSLQAimElsuTargetModeLowestHp) {
+        mode > kDSLQAimElsuTargetModeNearestAim) {
         mode = kDSLQAimElsuTargetModeDefault;
     }
     g_dslqAimElsuTargetMode.store(mode, std::memory_order_release);
@@ -4290,10 +4292,49 @@ static std::atomic<uint64_t> g_dslqAimElsuActiveHost(0);
 static std::atomic<uint64_t> g_dslqAimElsuActiveIndicator(0);
 static std::atomic<float> g_dslqAimElsuActiveMaxRange(25.5f);
 
+static bool ds_lq_aim_elsu_user_aim_ray(uint64_t indicator,
+                                        const DSLienQuanVInt3 &hostForward,
+                                        float rayOut[2]) {
+    if (ds_lq_valid(indicator)) {
+        float offsetPos[3] = {};
+        if (ds_lq_read(indicator + kDSLienQuanIndicatorUseOffsetPosOffset,
+                       offsetPos, sizeof(offsetPos))) {
+            float len = sqrtf(offsetPos[0] * offsetPos[0] +
+                              offsetPos[2] * offsetPos[2]);
+            if (isfinite(len) && len >= 0.05f) {
+                rayOut[0] = offsetPos[0] / len;
+                rayOut[1] = offsetPos[2] / len;
+                return true;
+            }
+        }
+    }
+    float fx = (float)hostForward.x;
+    float fz = (float)hostForward.z;
+    float flen = sqrtf(fx * fx + fz * fz);
+    if (isfinite(flen) && flen >= 1.0f) {
+        rayOut[0] = fx / flen;
+        rayOut[1] = fz / flen;
+        return true;
+    }
+    return false;
+}
+
 static float ds_lq_aim_elsu_target_score(int32_t targetMode,
                                          float dist,
                                          int32_t hp,
-                                         int32_t maxHp) {
+                                         int32_t maxHp,
+                                         bool rayValid,
+                                         float rayX,
+                                         float rayZ,
+                                         float dx,
+                                         float dz) {
+    if (targetMode == kDSLQAimElsuTargetModeNearestAim &&
+        rayValid && dist > 0.01f) {
+        // Smallest angle (radians) from player's dragged aim ray.
+        float dot = (dx / dist) * rayX + (dz / dist) * rayZ;
+        dot = fminf(fmaxf(dot, -1.0f), 1.0f);
+        return acosf(dot);
+    }
     float hpPct = (float)hp / (float)MAX(maxHp, 1);
     if (targetMode == kDSLQAimElsuTargetModeLowestHpPct) {
         // Lowest HP% target within range.
@@ -4308,6 +4349,7 @@ static float ds_lq_aim_elsu_target_score(int32_t targetMode,
 }
 
 static bool ds_lq_aim_elsu_compute_target(uint64_t hostActor,
+                                          uint64_t indicator,
                                           float maxRange,
                                           float aimDirOut[3],
                                           float predictedOut[3]) {
@@ -4414,6 +4456,10 @@ static bool ds_lq_aim_elsu_compute_target(uint64_t hostActor,
 
     // Pick the best alive enemy within Elsu S2 range according to targetMode.
     int32_t targetMode = ds_lq_aim_elsu_target_mode();
+    float aimRay[2] = {};
+    bool aimRayValid =
+        (targetMode == kDSLQAimElsuTargetModeNearestAim) &&
+        ds_lq_aim_elsu_user_aim_ray(indicator, hostMotion.forward, aimRay);
     int bestIdx = -1;
     float bestScore = FLT_MAX;
     float bestDist = FLT_MAX;
@@ -4424,7 +4470,8 @@ static bool ds_lq_aim_elsu_compute_target(uint64_t hostActor,
         float dist = sqrtf(dx * dx + dz * dz);
         if (dist < 0.5f || dist > maxRange) continue;
         float score = ds_lq_aim_elsu_target_score(
-            targetMode, dist, enemyHp[i], enemyMaxHp[i]);
+            targetMode, dist, enemyHp[i], enemyMaxHp[i],
+            aimRayValid, aimRay[0], aimRay[1], dx, dz);
         if (score < bestScore ||
             (fabsf(score - bestScore) < 1e-4f && dist < bestDist)) {
             bestScore = score;
@@ -4465,7 +4512,8 @@ static void ds_lq_aim_elsu_write_once(uint64_t hostActor,
 
     float aimDir[3] = {};
     float predicted[3] = {};
-    if (!ds_lq_aim_elsu_compute_target(hostActor, maxRange, aimDir, predicted))
+    if (!ds_lq_aim_elsu_compute_target(hostActor, indicator, maxRange,
+                                       aimDir, predicted))
         return;
 
     // No-hook kernel write directly into SkillControlIndicator.
@@ -4515,7 +4563,7 @@ static void ds_lq_aim_elsu_tick(CFAbsoluteTime now, uint64_t hostActor) {
         int32_t mode = (int32_t)[NSUserDefaults.standardUserDefaults
             integerForKey:kDSHostedAimElsuTargetModeKey];
         if (mode < kDSLQAimElsuTargetModeDefault ||
-            mode > kDSLQAimElsuTargetModeLowestHp) {
+            mode > kDSLQAimElsuTargetModeNearestAim) {
             mode = kDSLQAimElsuTargetModeDefault;
         }
         g_dslqAimElsuTargetMode.store(mode, std::memory_order_release);
@@ -5969,6 +6017,11 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
     }
     if (hostIsElsuValid && hostProjected) {
         int32_t targetMode = ds_lq_aim_elsu_target_mode();
+        float aimRay[2] = {};
+        bool aimRayValid =
+            (targetMode == kDSLQAimElsuTargetModeNearestAim) &&
+            ds_lq_aim_elsu_user_aim_ray(
+                g_dslqAimElsuCachedIndicator2, hostMotion.forward, aimRay);
         float elsuMaxRange =
             g_dslqAimElsuActive.load(std::memory_order_acquire)
             ? g_dslqAimElsuActiveMaxRange.load(std::memory_order_acquire)
@@ -5989,7 +6042,8 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
                 ? out[i].maxHp
                 : MAX(ehp, 1);
             float score = ds_lq_aim_elsu_target_score(
-                targetMode, edist, ehp, emaxHp);
+                targetMode, edist, ehp, emaxHp,
+                aimRayValid, aimRay[0], aimRay[1], edx, edz);
             if (score < bestElsuScore ||
                 (fabsf(score - bestElsuScore) < 1e-4f &&
                  edist < bestElsuDist)) {
