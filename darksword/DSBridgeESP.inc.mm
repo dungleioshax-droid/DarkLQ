@@ -771,6 +771,43 @@ static void ds_hosted_apply_lq(void);
 static NSString * const kDSHostedCamZoomEnabledKey = @"lq_camxa_enabled";
 static NSString * const kDSHostedShowEnemiesEnabledKey = @"lq_show_enemies_enabled";
 static NSString * const kDSHostedShowSummonerEnabledKey = @"lq_show_summoner_enabled";
+static NSString * const kDSHostedEspMinimapEnabledKey = @"lq_esp_minimap_enabled";
+static NSString * const kDSHostedEspHealthEnabledKey = @"lq_esp_health_enabled";
+static NSString * const kDSHostedEspHeroIconEnabledKey = @"lq_esp_hero_icon_enabled";
+static NSString * const kDSHostedEspCooldownsEnabledKey = @"lq_esp_cooldowns_enabled";
+static NSString * const kDSHostedEspMonstersEnabledKey = @"lq_esp_monsters_enabled";
+static NSString * const kDSHostedEspMinimapMonstersEnabledKey = @"lq_esp_minimap_monsters_enabled";
+static NSString * const kDSHostedEspHideInSightEnabledKey = @"lq_esp_hide_in_sight_enabled";
+
+static std::atomic<bool> g_hostedEspMinimapEnabled(true);
+static std::atomic<bool> g_hostedEspHealthEnabled(true);
+static std::atomic<bool> g_hostedEspHeroIconEnabled(true);
+static std::atomic<bool> g_hostedEspCooldownsEnabled(true);
+static std::atomic<bool> g_hostedEspMonstersEnabled(true);
+static std::atomic<bool> g_hostedEspMinimapMonstersEnabled(true);
+static std::atomic<bool> g_hostedEspHideInSightEnabled(true);
+
+static void ds_lq_esp_minimap_set(bool enabled) {
+    g_hostedEspMinimapEnabled.store(enabled, std::memory_order_release);
+}
+static void ds_lq_esp_health_set(bool enabled) {
+    g_hostedEspHealthEnabled.store(enabled, std::memory_order_release);
+}
+static void ds_lq_esp_hero_icon_set(bool enabled) {
+    g_hostedEspHeroIconEnabled.store(enabled, std::memory_order_release);
+}
+static void ds_lq_esp_cooldowns_set(bool enabled) {
+    g_hostedEspCooldownsEnabled.store(enabled, std::memory_order_release);
+}
+static void ds_lq_esp_monsters_set(bool enabled) {
+    g_hostedEspMonstersEnabled.store(enabled, std::memory_order_release);
+}
+static void ds_lq_esp_minimap_monsters_set(bool enabled) {
+    g_hostedEspMinimapMonstersEnabled.store(enabled, std::memory_order_release);
+}
+static void ds_lq_esp_hide_in_sight_set(bool enabled) {
+    g_hostedEspHideInSightEnabled.store(enabled, std::memory_order_release);
+}
 static NSString * const kDSHostedCamZoomValueKey = @"lq_camxa_value";
 static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
@@ -2469,8 +2506,20 @@ static void ds_hosted_apply_lq(void) {
                 g_hostedLQHeroConfigIds[slot] = hero.configId;
             }
         }
+        BOOL showMinimap =
+            g_hostedEspMinimapEnabled.load(std::memory_order_acquire);
+        BOOL showHealth =
+            g_hostedEspHealthEnabled.load(std::memory_order_acquire);
+        BOOL showHeroIcon =
+            g_hostedEspHeroIconEnabled.load(std::memory_order_acquire);
+        BOOL showCooldowns =
+            g_hostedEspCooldownsEnabled.load(std::memory_order_acquire);
+        BOOL hideInSight =
+            g_hostedEspHideInSightEnabled.load(std::memory_order_acquire);
         BOOL projected = hero.visible;
-        BOOL heroHidden = !projected || hero.inSight || view.image == nil;
+        BOOL hiddenBySight = hideInSight && hero.inSight;
+        BOOL heroHidden = !projected || !showHeroIcon || hiddenBySight ||
+                          view.image == nil;
         CGPoint heroPosition = g_hostedLQHeroLastPositions[slot];
         CAShapeLayer *elsuLine = g_hostedLQElsuRangeLines[slot];
         if (elsuLine) {
@@ -2506,7 +2555,8 @@ static void ds_hosted_apply_lq(void) {
                     g_hostedLQHeroLastPositions[slot] = position;
                     g_hostedLQHeroHasPosition[slot] = YES;
                 }
-                if (hero.hpSampleValid && hero.hp > 0 && healthLabel) {
+                if (showHealth && hero.hpSampleValid && hero.hp > 0 &&
+                    healthLabel) {
                     if (g_hostedLQLastHealth[slot] != hero.hp) {
                         healthLabel.string = [NSString stringWithFormat:@"%d",
                                                                       hero.hp];
@@ -2520,7 +2570,20 @@ static void ds_hosted_apply_lq(void) {
                     if (healthLabel) healthLabel.hidden = YES;
                 }
             } else {
-                if (healthLabel) healthLabel.hidden = YES;
+                if (showHealth && !hiddenBySight &&
+                    hero.hpSampleValid && hero.hp > 0 && healthLabel) {
+                    if (g_hostedLQLastHealth[slot] != hero.hp) {
+                        healthLabel.string = [NSString stringWithFormat:@"%d",
+                                                                      hero.hp];
+                        g_hostedLQLastHealth[slot] = hero.hp;
+                    }
+                    healthLabel.frame = CGRectMake(
+                        position.x - 36.0, position.y - iconSize * 0.5 - 20.0,
+                        72.0, 18.0);
+                    healthLabel.hidden = NO;
+                } else if (healthLabel) {
+                    healthLabel.hidden = YES;
+                }
             }
             BOOL showSummoner = ds_lq_show_summoner_enabled();
             const CGFloat skillSize = 18.0;
@@ -2535,7 +2598,7 @@ static void ds_hosted_apply_lq(void) {
                 CATextLayer *eqLabel = g_hostedLQActiveEquipLabels[slot];
                 CATextLayer *eqBean = g_hostedLQActiveEquipBeanLabels[slot];
                 if (eqIcon) {
-                    UIImage *eqImg = hero.activeEquipId != 0
+                    UIImage *eqImg = (showSummoner && hero.activeEquipId != 0)
                         ? DSLQActiveEquipIconForIdCached(hero.activeEquipId)
                         : nil;
                     BOOL hasEquip = (eqImg != nil);
@@ -2629,7 +2692,7 @@ static void ds_hosted_apply_lq(void) {
                     }
                     sImg = fallbackSkills[k];
                 }
-                BOOL sValid = sImg != nil;
+                BOOL sValid = showCooldowns && (sImg != nil);
                 sIcon.hidden = !sValid;
                 if (!sValid) {
                     if (sDim) sDim.hidden = YES;
@@ -2795,7 +2858,7 @@ static void ds_hosted_apply_lq(void) {
         if (view.hidden != heroHidden) view.hidden = heroHidden;
         ds_hosted_lq_apply_cooldowns(
             hero, slot, minimapLayout,
-            statusView == nil || statusView.image == nil);
+            !showCooldowns || statusView == nil || statusView.image == nil);
         if (identityChanged) g_hostedLQHeroHasMinimapPosition[slot] = NO;
         CGFloat minimapX = 0.0, minimapY = 0.0;
         BOOL freshMinimap = markerLayout.valid && hero.minimapValid &&
@@ -2824,7 +2887,10 @@ static void ds_hosted_apply_lq(void) {
             minimapX = g_hostedLQHeroLastMinimapPositions[slot].x;
             minimapY = g_hostedLQHeroLastMinimapPositions[slot].y;
         }
-        BOOL minimapHidden = !freshMinimap && !heldMinimap;
+        // Never draw our custom minimap icon when the enemy is already visible
+        // in sight on the game's own minimap (avoids redundant overlapping icons).
+        BOOL minimapHidden = !showMinimap || hero.inSight ||
+                             (!freshMinimap && !heldMinimap);
         if (!minimapHidden && minimapView) {
             CGFloat minimapIconSize =
                 ds_hosted_lq_minimap_icon_size(height);
@@ -2941,7 +3007,11 @@ static void ds_hosted_apply_lq(void) {
             CALayer *worldDot = g_hostedLQMonsterViews[slot];
             CATextLayer *worldHp = g_hostedLQMonsterHealthLabels[slot];
             CALayer *mapDot = g_hostedLQMonsterMinimapViews[slot];
-            BOOL worldHidden = !monster || !monster->visible ||
+            BOOL showWorldMonsters =
+                g_hostedEspMonstersEnabled.load(std::memory_order_acquire);
+            BOOL showMinimapMonsters =
+                g_hostedEspMinimapMonstersEnabled.load(std::memory_order_acquire);
+            BOOL worldHidden = !showWorldMonsters || !monster || !monster->visible ||
                 monster->u < 0.0f || monster->u > 1.0f ||
                 monster->v < 0.0f || monster->v > 1.0f;
             if (worldDot) {
@@ -3024,8 +3094,8 @@ static void ds_hosted_apply_lq(void) {
                 mapY = activeMonsterLayout.markerCenter.y +
                        monster->minimapY * activeMonsterLayout.scaleY;
             }
-            BOOL mapHidden = !activeMonsterLayout.valid || !monster ||
-                !monster->minimapValid ||
+            BOOL mapHidden = !showMinimapMonsters || !activeMonsterLayout.valid ||
+                !monster || !monster->minimapValid ||
                 mapX < 0.0 || mapX > width || mapY < 0.0 || mapY > height;
             if (mapDot) {
                 if (!mapHidden) {

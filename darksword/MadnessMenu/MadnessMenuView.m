@@ -74,7 +74,14 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) UILabel *headerEsp;
 @property (nonatomic, strong) UILabel *headerMinimap;
 @property (nonatomic, strong) MenuToggleButton *btnShowEnemies;
+@property (nonatomic, strong) MenuToggleButton *btnEspMinimap;
 @property (nonatomic, strong) MenuToggleButton *btnShowSummoner;
+@property (nonatomic, strong) MenuToggleButton *btnEspHealth;
+@property (nonatomic, strong) MenuToggleButton *btnEspHeroIcon;
+@property (nonatomic, strong) MenuToggleButton *btnEspCooldowns;
+@property (nonatomic, strong) MenuToggleButton *btnEspMonsters;
+@property (nonatomic, strong) MenuToggleButton *btnEspMinimapMonsters;
+@property (nonatomic, strong) MenuToggleButton *btnEspHideInSight;
 @property (nonatomic, strong) MenuToggleButton *btnResetMap;
 @property (nonatomic, strong) MenuSliderRow *sliderMapX;
 @property (nonatomic, strong) MenuSliderRow *sliderMapY;
@@ -115,9 +122,28 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     if (![defaults objectForKey:kDSHostedShowSummonerEnabledKey]) {
         [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
     }
+    NSArray<NSString *> *defaultOnEspKeys = @[
+        kDSHostedEspMinimapEnabledKey,
+        kDSHostedEspHealthEnabledKey,
+        kDSHostedEspHeroIconEnabledKey,
+        kDSHostedEspCooldownsEnabledKey,
+        kDSHostedEspMonstersEnabledKey,
+        kDSHostedEspMinimapMonstersEnabledKey,
+        kDSHostedEspHideInSightEnabledKey,
+    ];
+    for (NSString *k in defaultOnEspKeys) {
+        if (![defaults objectForKey:k]) [defaults setBool:YES forKey:k];
+    }
 
     BOOL showEnemies = [defaults boolForKey:kDSHostedShowEnemiesEnabledKey];
     BOOL showSummoner = [defaults boolForKey:kDSHostedShowSummonerEnabledKey];
+    BOOL espMinimap = [defaults boolForKey:kDSHostedEspMinimapEnabledKey];
+    BOOL espHealth = [defaults boolForKey:kDSHostedEspHealthEnabledKey];
+    BOOL espHeroIcon = [defaults boolForKey:kDSHostedEspHeroIconEnabledKey];
+    BOOL espCooldowns = [defaults boolForKey:kDSHostedEspCooldownsEnabledKey];
+    BOOL espMonsters = [defaults boolForKey:kDSHostedEspMonstersEnabledKey];
+    BOOL espMinimapMonsters = [defaults boolForKey:kDSHostedEspMinimapMonstersEnabledKey];
+    BOOL espHideInSight = [defaults boolForKey:kDSHostedEspHideInSightEnabledKey];
     BOOL autoSmite = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL autoExecute = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
@@ -131,6 +157,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 
     ds_lq_show_enemies_set(showEnemies);
     ds_lq_show_summoner_set(showSummoner);
+    ds_lq_esp_minimap_set(espMinimap);
+    ds_lq_esp_health_set(espHealth);
+    ds_lq_esp_hero_icon_set(espHeroIcon);
+    ds_lq_esp_cooldowns_set(espCooldowns);
+    ds_lq_esp_monsters_set(espMonsters);
+    ds_lq_esp_minimap_monsters_set(espMinimapMonsters);
+    ds_lq_esp_hide_in_sight_set(espHideInSight);
     ds_lq_auto_smite_set(autoSmite);
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_auto_execute_set(autoExecute);
@@ -556,17 +589,24 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     const CGFloat fullW = MAX(120.0f, pageW - pad * 2.0f);
 
     if (self.tabPages.count >= 3) {
-        self.tabPages[0].frame = CGRectMake(0, 0, pageW, 214.0f);
+        self.tabPages[0].frame = CGRectMake(0, 0, pageW, 344.0f);
         self.tabPages[1].frame = CGRectMake(0, 0, pageW, 200.0f);
         self.tabPages[2].frame = CGRectMake(0, 0, pageW, 214.0f);
     }
 
     // Tab 0: ESP
     self.btnShowEnemies.frame = CGRectMake(x0, 26, colW, btnH);
-    self.btnShowSummoner.frame = CGRectMake(x1, 26, colW, btnH);
-    self.sliderMapX.frame = CGRectMake(x0, 88, fullW, 28);
-    self.sliderMapY.frame = CGRectMake(x0, 122, fullW, 28);
-    self.btnResetMap.frame = CGRectMake(x0, 158, colW, btnH);
+    self.btnEspMinimap.frame = CGRectMake(x1, 26, colW, btnH);
+    self.btnShowSummoner.frame = CGRectMake(x0, 62, colW, btnH);
+    self.btnEspHealth.frame = CGRectMake(x1, 62, colW, btnH);
+    self.btnEspHeroIcon.frame = CGRectMake(x0, 98, colW, btnH);
+    self.btnEspCooldowns.frame = CGRectMake(x1, 98, colW, btnH);
+    self.btnEspMonsters.frame = CGRectMake(x0, 134, colW, btnH);
+    self.btnEspMinimapMonsters.frame = CGRectMake(x1, 134, colW, btnH);
+    self.btnEspHideInSight.frame = CGRectMake(x0, 170, fullW, btnH);
+    self.sliderMapX.frame = CGRectMake(x0, 232, fullW, 28);
+    self.sliderMapY.frame = CGRectMake(x0, 266, fullW, 28);
+    self.btnResetMap.frame = CGRectMake(x0, 302, colW, btnH);
 
     // Tab 1: AIM
     self.btnAimElsu.frame = CGRectMake(x0, 26, fullW, 34);
@@ -735,13 +775,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     // =========================================================================
     // TAB 0: ESP (Hiện Địch, Phụ Trợ, Minimap Sliders, Đặt Lại Map)
     // =========================================================================
-    UIView *pageEsp = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 214.0f)];
+    UIView *pageEsp = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 344.0f)];
     pageEsp.backgroundColor = UIColor.clearColor;
     [self.scroll addSubview:pageEsp];
 
     self.headerEsp = [self addSectionHeader:@"HIỂN THỊ ESP" atY:4.0 inView:pageEsp];
 
-    self.btnShowEnemies = [self btn:@"HIỆN ĐỊCH" frame:CGRectMake(x0, 26, colW, btnH) inView:pageEsp italic:NO];
+    self.btnShowEnemies = [self btn:@"BẬT ESP" frame:CGRectMake(x0, 26, colW, btnH) inView:pageEsp italic:NO];
     self.btnShowEnemies.on = [defaults boolForKey:kDSHostedShowEnemiesEnabledKey];
     self.btnShowEnemies.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedShowEnemiesEnabledKey];
@@ -749,7 +789,15 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_hosted_apply_lq();
     };
 
-    self.btnShowSummoner = [self btn:@"PHỤ TRỢ" frame:CGRectMake(x1, 26, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspMinimap = [self btn:@"VẼ MINIMAP" frame:CGRectMake(x1, 26, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspMinimap.on = [defaults boolForKey:kDSHostedEspMinimapEnabledKey];
+    self.btnEspMinimap.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspMinimapEnabledKey];
+        ds_lq_esp_minimap_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnShowSummoner = [self btn:@"BỔ TRỢ" frame:CGRectMake(x0, 62, colW, btnH) inView:pageEsp italic:NO];
     self.btnShowSummoner.on = [defaults boolForKey:kDSHostedShowSummonerEnabledKey];
     self.btnShowSummoner.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedShowSummonerEnabledKey];
@@ -757,10 +805,58 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_hosted_apply_lq();
     };
 
-    self.headerMinimap = [self addSectionHeader:@"CĂN CHỈNH MINIMAP" atY:66.0 inView:pageEsp];
+    self.btnEspHealth = [self btn:@"MÁU" frame:CGRectMake(x1, 62, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspHealth.on = [defaults boolForKey:kDSHostedEspHealthEnabledKey];
+    self.btnEspHealth.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspHealthEnabledKey];
+        ds_lq_esp_health_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnEspHeroIcon = [self btn:@"ICON TƯỚNG" frame:CGRectMake(x0, 98, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspHeroIcon.on = [defaults boolForKey:kDSHostedEspHeroIconEnabledKey];
+    self.btnEspHeroIcon.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspHeroIconEnabledKey];
+        ds_lq_esp_hero_icon_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnEspCooldowns = [self btn:@"COOLDOWNS" frame:CGRectMake(x1, 98, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspCooldowns.on = [defaults boolForKey:kDSHostedEspCooldownsEnabledKey];
+    self.btnEspCooldowns.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspCooldownsEnabledKey];
+        ds_lq_esp_cooldowns_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnEspMonsters = [self btn:@"ESP QUÁI" frame:CGRectMake(x0, 134, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspMonsters.on = [defaults boolForKey:kDSHostedEspMonstersEnabledKey];
+    self.btnEspMonsters.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspMonstersEnabledKey];
+        ds_lq_esp_monsters_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnEspMinimapMonsters = [self btn:@"MINIMAP QUÁI" frame:CGRectMake(x1, 134, colW, btnH) inView:pageEsp italic:NO];
+    self.btnEspMinimapMonsters.on = [defaults boolForKey:kDSHostedEspMinimapMonstersEnabledKey];
+    self.btnEspMinimapMonsters.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspMinimapMonstersEnabledKey];
+        ds_lq_esp_minimap_monsters_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.btnEspHideInSight = [self btn:@"KHÔNG VẼ KHI THẤY" frame:CGRectMake(x0, 170, fullW, btnH) inView:pageEsp italic:NO];
+    self.btnEspHideInSight.on = [defaults boolForKey:kDSHostedEspHideInSightEnabledKey];
+    self.btnEspHideInSight.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedEspHideInSightEnabledKey];
+        ds_lq_esp_hide_in_sight_set(isOn);
+        ds_hosted_apply_lq();
+    };
+
+    self.headerMinimap = [self addSectionHeader:@"CĂN CHỈNH MINIMAP" atY:210.0 inView:pageEsp];
 
     CGPoint minimapOffset = ds_hosted_minimap_offset();
-    self.sliderMapX = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 88, fullW, 28)
+    self.sliderMapX = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 232, fullW, 28)
                                                        min:kDSHostedMinimapOffsetMin
                                                        max:kDSHostedMinimapOffsetMax
                                                      value:(float)minimapOffset.x
@@ -773,7 +869,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     };
     [pageEsp addSubview:self.sliderMapX];
 
-    self.sliderMapY = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 122, fullW, 28)
+    self.sliderMapY = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 266, fullW, 28)
                                                        min:kDSHostedMinimapOffsetMin
                                                        max:kDSHostedMinimapOffsetMax
                                                      value:(float)minimapOffset.y
@@ -786,7 +882,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     };
     [pageEsp addSubview:self.sliderMapY];
 
-    self.btnResetMap = [self btn:@"ĐẶT LẠI MAP" frame:CGRectMake(x0, 158, colW, btnH) inView:pageEsp italic:NO];
+    self.btnResetMap = [self btn:@"ĐẶT LẠI MAP" frame:CGRectMake(x0, 302, colW, btnH) inView:pageEsp italic:NO];
     self.btnResetMap.on = NO;
     self.btnResetMap.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -988,8 +1084,15 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         if (self.headerCamera) self.headerCamera.text = @"CAMERA & HỆ THỐNG";
         if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
 
-        [self.btnShowEnemies setTitle:@"HIỆN ĐỊCH" forState:UIControlStateNormal];
-        [self.btnShowSummoner setTitle:@"PHỤ TRỢ" forState:UIControlStateNormal];
+        [self.btnShowEnemies setTitle:@"BẬT ESP" forState:UIControlStateNormal];
+        [self.btnEspMinimap setTitle:@"VẼ MINIMAP" forState:UIControlStateNormal];
+        [self.btnShowSummoner setTitle:@"BỔ TRỢ" forState:UIControlStateNormal];
+        [self.btnEspHealth setTitle:@"MÁU" forState:UIControlStateNormal];
+        [self.btnEspHeroIcon setTitle:@"ICON TƯỚNG" forState:UIControlStateNormal];
+        [self.btnEspCooldowns setTitle:@"COOLDOWNS" forState:UIControlStateNormal];
+        [self.btnEspMonsters setTitle:@"ESP QUÁI" forState:UIControlStateNormal];
+        [self.btnEspMinimapMonsters setTitle:@"MINIMAP QUÁI" forState:UIControlStateNormal];
+        [self.btnEspHideInSight setTitle:@"KHÔNG VẼ KHI THẤY" forState:UIControlStateNormal];
         [self.btnAutoSmite setTitle:@"AUTO TRỪNG TRỊ" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO BỘC PHÁ" forState:UIControlStateNormal];
@@ -1013,8 +1116,15 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         if (self.headerCamera) self.headerCamera.text = @"CAMERA & SYSTEM";
         if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • ENJOY THE GAME ;)";
 
-        [self.btnShowEnemies setTitle:@"SHOW ENEMIES" forState:UIControlStateNormal];
+        [self.btnShowEnemies setTitle:@"ENABLE ESP" forState:UIControlStateNormal];
+        [self.btnEspMinimap setTitle:@"DRAW MINIMAP" forState:UIControlStateNormal];
         [self.btnShowSummoner setTitle:@"SUMMONER" forState:UIControlStateNormal];
+        [self.btnEspHealth setTitle:@"HEALTH" forState:UIControlStateNormal];
+        [self.btnEspHeroIcon setTitle:@"HERO ICON" forState:UIControlStateNormal];
+        [self.btnEspCooldowns setTitle:@"COOLDOWNS" forState:UIControlStateNormal];
+        [self.btnEspMonsters setTitle:@"MONSTER ESP" forState:UIControlStateNormal];
+        [self.btnEspMinimapMonsters setTitle:@"MINIMAP MOB" forState:UIControlStateNormal];
+        [self.btnEspHideInSight setTitle:@"HIDE IN SIGHT" forState:UIControlStateNormal];
         [self.btnAutoSmite setTitle:@"AUTO SMITE" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO EXECUTE" forState:UIControlStateNormal];
@@ -1036,6 +1146,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     [defaults setBool:YES forKey:kDSHostedShowEnemiesEnabledKey];
     [defaults setBool:YES forKey:kDSHostedShowSummonerEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspMinimapEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspHealthEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspHeroIconEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspCooldownsEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspMonstersEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspMinimapMonstersEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedEspHideInSightEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedAutoExecuteEnabledKey];
@@ -1045,7 +1162,14 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setDouble:1.0 forKey:kDSHostedCamZoomValueKey];
 
     self.btnShowEnemies.on = YES;
+    self.btnEspMinimap.on = YES;
     self.btnShowSummoner.on = YES;
+    self.btnEspHealth.on = YES;
+    self.btnEspHeroIcon.on = YES;
+    self.btnEspCooldowns.on = YES;
+    self.btnEspMonsters.on = YES;
+    self.btnEspMinimapMonsters.on = YES;
+    self.btnEspHideInSight.on = YES;
     self.btnAutoSmite.on = NO;
     self.btnBossOnly.on = NO;
     self.btnAutoExecute.on = NO;
@@ -1060,6 +1184,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 
     ds_lq_show_enemies_set(true);
     ds_lq_show_summoner_set(true);
+    ds_lq_esp_minimap_set(true);
+    ds_lq_esp_health_set(true);
+    ds_lq_esp_hero_icon_set(true);
+    ds_lq_esp_cooldowns_set(true);
+    ds_lq_esp_monsters_set(true);
+    ds_lq_esp_minimap_monsters_set(true);
+    ds_lq_esp_hide_in_sight_set(true);
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_auto_execute_set(false);
