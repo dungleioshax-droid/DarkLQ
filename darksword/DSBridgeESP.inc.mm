@@ -752,6 +752,7 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static void ds_lq_auto_execute_set(bool enabled);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
+static void ds_lq_aim_elsu_predict_set(bool enabled);
 enum : int32_t {
     kDSLQAimElsuTargetModeDefault = 0,
     kDSLQAimElsuTargetModeLowestHpPct = 1,
@@ -814,8 +815,18 @@ static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
     @"lq_auto_smite_objectives_only";
 static NSString * const kDSHostedAutoExecuteEnabledKey = @"lq_auto_execute_enabled";
 static NSString * const kDSHostedAimElsuEnabledKey = @"lq_aim_elsu_enabled";
+static NSString * const kDSHostedAimElsuPredictEnabledKey =
+    @"lq_aim_elsu_predict_enabled";
+static NSString * const kDSHostedAimElsuRangeLineEnabledKey =
+    @"lq_aim_elsu_range_line_enabled";
 static NSString * const kDSHostedAimElsuTargetModeKey =
     @"lq_aim_elsu_target_mode";
+
+static std::atomic<bool> g_hostedAimElsuRangeLineEnabled(true);
+
+static void ds_lq_aim_elsu_range_line_set(bool enabled) {
+    g_hostedAimElsuRangeLineEnabled.store(enabled, std::memory_order_release);
+}
 static NSString * const kDSHostedMenuAnchorXKey = @"lq_menu_anchor_x";
 static NSString * const kDSHostedMenuAnchorYKey = @"lq_menu_anchor_y";
 static NSString * const kDSHostedMenuPanelXKey = @"lq_menu_panel_x";
@@ -2521,10 +2532,12 @@ static void ds_hosted_apply_lq(void) {
         BOOL heroHidden = !projected || !showHeroIcon || hiddenBySight ||
                           view.image == nil;
         CGPoint heroPosition = g_hostedLQHeroLastPositions[slot];
+        BOOL showAimRangeLine =
+            g_hostedAimElsuRangeLineEnabled.load(std::memory_order_acquire);
         CAShapeLayer *elsuLine = g_hostedLQElsuRangeLines[slot];
         if (elsuLine) {
-            if (projected && !hero.dead && hero.elsuS2InRange &&
-                hero.elsuHostVisible) {
+            if (showAimRangeLine && projected && !hero.dead &&
+                hero.elsuS2InRange && hero.elsuHostVisible) {
                 CGPoint hostPoint = CGPointMake(hero.elsuHostU * width,
                                                 hero.elsuHostV * height);
                 CGPoint enemyPoint = CGPointMake(hero.u * width,

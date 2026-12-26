@@ -90,9 +90,14 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) UILabel *headerAimElsu;
 @property (nonatomic, strong) UILabel *headerAimOptions;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsu;
+@property (nonatomic, strong) MenuToggleButton *btnAimPredict;
+@property (nonatomic, strong) UIButton *btnAimTargetDropdown;
+@property (nonatomic, strong) UIView *aimTargetDropdownBox;
+@property (nonatomic, assign) BOOL aimTargetDropdownOpen;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuLowPct;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuLowHp;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuNearAim;
+@property (nonatomic, strong) MenuToggleButton *btnAimRangeLine;
 
 // Tab 2: Misc widgets
 @property (nonatomic, strong) UILabel *headerMisc;
@@ -130,6 +135,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         kDSHostedEspMonstersEnabledKey,
         kDSHostedEspMinimapMonstersEnabledKey,
         kDSHostedEspHideInSightEnabledKey,
+        kDSHostedAimElsuPredictEnabledKey,
+        kDSHostedAimElsuRangeLineEnabledKey,
     ];
     for (NSString *k in defaultOnEspKeys) {
         if (![defaults objectForKey:k]) [defaults setBool:YES forKey:k];
@@ -148,6 +155,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL autoExecute = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
     BOOL aimElsu = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
+    BOOL aimPredict = [defaults boolForKey:kDSHostedAimElsuPredictEnabledKey];
+    BOOL aimRangeLine = [defaults boolForKey:kDSHostedAimElsuRangeLineEnabledKey];
     int32_t aimElsuMode = (int32_t)[defaults integerForKey:kDSHostedAimElsuTargetModeKey];
     BOOL camEnabled = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
     id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
@@ -168,6 +177,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_auto_execute_set(autoExecute);
     ds_lq_aim_elsu_set(aimElsu);
+    ds_lq_aim_elsu_predict_set(aimPredict);
+    ds_lq_aim_elsu_range_line_set(aimRangeLine);
     ds_lq_aim_elsu_target_mode_set(aimElsuMode);
     ds_lq_camera_zoom_set(camEnabled, initialZoom);
 
@@ -588,9 +599,13 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     const CGFloat btnH = 30.0f;
     const CGFloat fullW = MAX(120.0f, pageW - pad * 2.0f);
 
+    CGFloat dropdownBoxH = self.aimTargetDropdownOpen ? 112.0f : 0.0f;
+    CGFloat rangeLineY = self.aimTargetDropdownOpen ? (130.0f + dropdownBoxH + 8.0f) : 138.0f;
+    CGFloat pageAimH = MAX(200.0f, rangeLineY + btnH + 14.0f);
+
     if (self.tabPages.count >= 3) {
         self.tabPages[0].frame = CGRectMake(0, 0, pageW, 344.0f);
-        self.tabPages[1].frame = CGRectMake(0, 0, pageW, 200.0f);
+        self.tabPages[1].frame = CGRectMake(0, 0, pageW, pageAimH);
         self.tabPages[2].frame = CGRectMake(0, 0, pageW, 214.0f);
     }
 
@@ -609,10 +624,17 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnResetMap.frame = CGRectMake(x0, 302, colW, btnH);
 
     // Tab 1: AIM
-    self.btnAimElsu.frame = CGRectMake(x0, 26, fullW, 34);
-    self.btnAimElsuLowPct.frame = CGRectMake(x0, 96, colW, 32);
-    self.btnAimElsuLowHp.frame = CGRectMake(x1, 96, colW, 32);
-    self.btnAimElsuNearAim.frame = CGRectMake(x0, 136, fullW, 32);
+    self.btnAimElsu.frame = CGRectMake(x0, 26, colW, btnH);
+    self.btnAimPredict.frame = CGRectMake(x1, 26, colW, btnH);
+    self.btnAimTargetDropdown.frame = CGRectMake(x0, 94, fullW, 32);
+    self.aimTargetDropdownBox.frame = CGRectMake(x0, 130, fullW, dropdownBoxH);
+    self.aimTargetDropdownBox.alpha = self.aimTargetDropdownOpen ? 1.0f : 0.0f;
+    self.aimTargetDropdownBox.hidden = !self.aimTargetDropdownOpen;
+    CGFloat optW = MAX(80.0f, fullW - 12.0f);
+    self.btnAimElsuLowPct.frame = CGRectMake(6, 6, optW, 30);
+    self.btnAimElsuLowHp.frame = CGRectMake(6, 41, optW, 30);
+    self.btnAimElsuNearAim.frame = CGRectMake(6, 76, optW, 30);
+    self.btnAimRangeLine.frame = CGRectMake(x0, rangeLineY, fullW, btnH);
 
     // Tab 2: MISC
     self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
@@ -894,26 +916,58 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     };
 
     // =========================================================================
-    // TAB 1: AIM (Aim Elsu S2 & Target Priority Options)
+    // TAB 1: AIM (Aimbot, Aim Dự Đoán, Lựa Chọn Mục Tiêu Dropdown, Line Aim)
     // =========================================================================
     UIView *pageAim = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 200.0f)];
     pageAim.backgroundColor = UIColor.clearColor;
     pageAim.hidden = YES;
     [self.scroll addSubview:pageAim];
 
-    self.headerAimElsu = [self addSectionHeader:@"AIM ELSU S2" atY:4.0 inView:pageAim];
+    self.headerAimElsu = [self addSectionHeader:@"AIMBOT ELSU S2" atY:4.0 inView:pageAim];
 
-    self.btnAimElsu = [self btn:@"AIM ELSU S2" frame:CGRectMake(x0, 26, fullW, 34) inView:pageAim italic:NO];
+    self.btnAimElsu = [self btn:@"AIMBOT" frame:CGRectMake(x0, 26, colW, btnH) inView:pageAim italic:NO];
     self.btnAimElsu.on = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
     self.btnAimElsu.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAimElsuEnabledKey];
         ds_lq_aim_elsu_set(isOn);
     };
 
-    self.headerAimOptions = [self addSectionHeader:@"ƯU TIÊN MỤC TIÊU" atY:72.0 inView:pageAim];
+    self.btnAimPredict = [self btn:@"AIM DỰ ĐOÁN" frame:CGRectMake(x1, 26, colW, btnH) inView:pageAim italic:NO];
+    self.btnAimPredict.on = [defaults boolForKey:kDSHostedAimElsuPredictEnabledKey];
+    self.btnAimPredict.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAimElsuPredictEnabledKey];
+        ds_lq_aim_elsu_predict_set(isOn);
+    };
+
+    self.headerAimOptions = [self addSectionHeader:@"LỰA CHỌN MỤC TIÊU" atY:70.0 inView:pageAim];
+
+    self.btnAimTargetDropdown = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.btnAimTargetDropdown.frame = CGRectMake(x0, 94, fullW, 32);
+    self.btnAimTargetDropdown.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.10];
+    self.btnAimTargetDropdown.layer.cornerRadius = 10.0;
+    self.btnAimTargetDropdown.layer.cornerCurve = kCACornerCurveContinuous;
+    self.btnAimTargetDropdown.layer.borderWidth = 1.0;
+    self.btnAimTargetDropdown.layer.borderColor = [UIColor colorWithRed:0.46 green:0.91 blue:1.0 alpha:0.45].CGColor;
+    self.btnAimTargetDropdown.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+    [self.btnAimTargetDropdown setTitleColor:[UIColor colorWithWhite:0.96 alpha:1.0] forState:UIControlStateNormal];
+    self.btnAimTargetDropdown.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    self.btnAimTargetDropdown.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+    [self.btnAimTargetDropdown addTarget:self action:@selector(toggleAimTargetDropdown:) forControlEvents:UIControlEventTouchUpInside];
+    [pageAim addSubview:self.btnAimTargetDropdown];
+
+    self.aimTargetDropdownBox = [[UIView alloc] initWithFrame:CGRectMake(x0, 130, fullW, 0)];
+    self.aimTargetDropdownBox.backgroundColor = [UIColor colorWithRed:0.06 green:0.10 blue:0.16 alpha:0.65];
+    self.aimTargetDropdownBox.layer.cornerRadius = 10.0;
+    self.aimTargetDropdownBox.layer.cornerCurve = kCACornerCurveContinuous;
+    self.aimTargetDropdownBox.layer.borderWidth = 0.8;
+    self.aimTargetDropdownBox.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    self.aimTargetDropdownBox.clipsToBounds = YES;
+    self.aimTargetDropdownBox.hidden = YES;
+    [pageAim addSubview:self.aimTargetDropdownBox];
 
     int32_t aimElsuMode = (int32_t)[defaults integerForKey:kDSHostedAimElsuTargetModeKey];
-    self.btnAimElsuLowPct = [self btn:@"% MÁU THẤP" frame:CGRectMake(x0, 96, colW, 32) inView:pageAim italic:NO];
+    CGFloat optW = MAX(80.0f, fullW - 12.0f);
+    self.btnAimElsuLowPct = [self btn:@"% MÁU THẤP" frame:CGRectMake(6, 6, optW, 30) inView:self.aimTargetDropdownBox italic:NO];
     self.btnAimElsuLowPct.on = (aimElsuMode == kDSLQAimElsuTargetModeLowestHpPct);
     self.btnAimElsuLowPct.onToggle = ^(BOOL isOn) {
         if (isOn) {
@@ -923,9 +977,11 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
         }
+        [weakSelf refreshAimTargetDropdownTitle];
+        if (weakSelf.aimTargetDropdownOpen) [weakSelf toggleAimTargetDropdown:nil];
     };
 
-    self.btnAimElsuLowHp = [self btn:@"MÁU THẤP NHẤT" frame:CGRectMake(x1, 96, colW, 32) inView:pageAim italic:NO];
+    self.btnAimElsuLowHp = [self btn:@"MÁU THẤP NHẤT" frame:CGRectMake(6, 41, optW, 30) inView:self.aimTargetDropdownBox italic:NO];
     self.btnAimElsuLowHp.on = (aimElsuMode == kDSLQAimElsuTargetModeLowestHp);
     self.btnAimElsuLowHp.onToggle = ^(BOOL isOn) {
         if (isOn) {
@@ -935,9 +991,11 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
         }
+        [weakSelf refreshAimTargetDropdownTitle];
+        if (weakSelf.aimTargetDropdownOpen) [weakSelf toggleAimTargetDropdown:nil];
     };
 
-    self.btnAimElsuNearAim = [self btn:@"GẦN TIA NGẮM" frame:CGRectMake(x0, 136, fullW, 32) inView:pageAim italic:NO];
+    self.btnAimElsuNearAim = [self btn:@"GẦN TIA NGẮM" frame:CGRectMake(6, 76, optW, 30) inView:self.aimTargetDropdownBox italic:NO];
     self.btnAimElsuNearAim.on = (aimElsuMode == kDSLQAimElsuTargetModeNearestAim);
     self.btnAimElsuNearAim.onToggle = ^(BOOL isOn) {
         if (isOn) {
@@ -947,7 +1005,18 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
         }
+        [weakSelf refreshAimTargetDropdownTitle];
+        if (weakSelf.aimTargetDropdownOpen) [weakSelf toggleAimTargetDropdown:nil];
     };
+
+    self.btnAimRangeLine = [self btn:@"LINE AIM TRONG TẦM CHIÊU" frame:CGRectMake(x0, 138, fullW, btnH) inView:pageAim italic:NO];
+    self.btnAimRangeLine.on = [defaults boolForKey:kDSHostedAimElsuRangeLineEnabledKey];
+    self.btnAimRangeLine.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAimElsuRangeLineEnabledKey];
+        ds_lq_aim_elsu_range_line_set(isOn);
+        ds_hosted_apply_lq();
+    };
+    [self refreshAimTargetDropdownTitle];
 
     // =========================================================================
     // TAB 2: MISC (Auto Trừng Trị, Chỉ Rồng / Tà, Cam Xa, Zoom Cam, Mặc Định)
@@ -1019,6 +1088,50 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.tabPages = @[pageEsp, pageAim, pageMisc];
 }
 
+- (void)refreshAimTargetDropdownTitle {
+    BOOL isVie = [self.currentLang isEqualToString:@"VIE"];
+    NSString *modeText = isVie ? @"MẶC ĐỊNH" : @"DEFAULT";
+    if (self.btnAimElsuLowPct.on) {
+        modeText = isVie ? @"% MÁU THẤP" : @"LOWEST % HP";
+    } else if (self.btnAimElsuLowHp.on) {
+        modeText = isVie ? @"MÁU THẤP NHẤT" : @"LOWEST HP";
+    } else if (self.btnAimElsuNearAim.on) {
+        modeText = isVie ? @"GẦN TIA NGẮM" : @"NEAREST AIM";
+    }
+    NSString *arrow = self.aimTargetDropdownOpen ? @"▲" : @"▼";
+    NSString *prefix = isVie ? @"MỤC TIÊU" : @"TARGET";
+    [self.btnAimTargetDropdown setTitle:[NSString stringWithFormat:@"%@: %@   %@", prefix, modeText, arrow]
+                               forState:UIControlStateNormal];
+}
+
+- (void)toggleAimTargetDropdown:(UIButton *)sender {
+    if (sender) [self.haptic impactOccurred];
+    self.aimTargetDropdownOpen = !self.aimTargetDropdownOpen;
+    [self refreshAimTargetDropdownTitle];
+    CGFloat pageW = MAX(160.0f, self.scroll.bounds.size.width);
+    CGFloat bodyH = MAX(140.0f, self.scroll.bounds.size.height);
+    if (self.aimTargetDropdownOpen) {
+        self.aimTargetDropdownBox.hidden = NO;
+    }
+    [UIView animateWithDuration:0.24
+                          delay:0
+         usingSpringWithDamping:0.84
+          initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        [self layoutTabPagesForWidth:pageW];
+        if (self.selectedTabIndex < self.tabPages.count) {
+            UIView *activePage = self.tabPages[self.selectedTabIndex];
+            self.scroll.contentSize = CGSizeMake(pageW, MAX(activePage.frame.size.height, bodyH));
+        }
+    } completion:^(BOOL finished) {
+        (void)finished;
+        if (!self.aimTargetDropdownOpen) {
+            self.aimTargetDropdownBox.hidden = YES;
+        }
+    }];
+}
+
 #pragma mark - Clock & Contact
 
 - (void)startClock {
@@ -1078,8 +1191,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     if (isVie) {
         if (self.headerEsp) self.headerEsp.text = @"HIỂN THỊ ESP";
         if (self.headerMinimap) self.headerMinimap.text = @"CĂN CHỈNH MINIMAP";
-        if (self.headerAimElsu) self.headerAimElsu.text = @"AIM ELSU S2";
-        if (self.headerAimOptions) self.headerAimOptions.text = @"ƯU TIÊN MỤC TIÊU";
+        if (self.headerAimElsu) self.headerAimElsu.text = @"AIMBOT ELSU S2";
+        if (self.headerAimOptions) self.headerAimOptions.text = @"LỰA CHỌN MỤC TIÊU";
         if (self.headerMisc) self.headerMisc.text = @"HỖ TRỢ & TRỪNG TRỊ";
         if (self.headerCamera) self.headerCamera.text = @"CAMERA & HỆ THỐNG";
         if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • CHÚC BẠN CHƠI VUI VẺ ;)";
@@ -1097,10 +1210,12 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO BỘC PHÁ" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
-        [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
+        [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
+        [self.btnAimPredict setTitle:@"AIM DỰ ĐOÁN" forState:UIControlStateNormal];
         [self.btnAimElsuLowPct setTitle:@"% MÁU THẤP" forState:UIControlStateNormal];
         [self.btnAimElsuLowHp setTitle:@"MÁU THẤP NHẤT" forState:UIControlStateNormal];
         [self.btnAimElsuNearAim setTitle:@"GẦN TIA NGẮM" forState:UIControlStateNormal];
+        [self.btnAimRangeLine setTitle:@"LINE AIM TRONG TẦM CHIÊU" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"ĐẶT LẠI MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
 
@@ -1110,8 +1225,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     } else {
         if (self.headerEsp) self.headerEsp.text = @"ESP OVERLAY";
         if (self.headerMinimap) self.headerMinimap.text = @"MINIMAP ALIGNMENT";
-        if (self.headerAimElsu) self.headerAimElsu.text = @"AIM ELSU S2";
-        if (self.headerAimOptions) self.headerAimOptions.text = @"TARGET PRIORITY";
+        if (self.headerAimElsu) self.headerAimElsu.text = @"AIMBOT ELSU S2";
+        if (self.headerAimOptions) self.headerAimOptions.text = @"TARGET SELECTION";
         if (self.headerMisc) self.headerMisc.text = @"UTILITY & SMITE";
         if (self.headerCamera) self.headerCamera.text = @"CAMERA & SYSTEM";
         if (self.sloganLabel) self.sloganLabel.text = @"DARKSWORD KERNEL • ENJOY THE GAME ;)";
@@ -1129,10 +1244,12 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO EXECUTE" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
-        [self.btnAimElsu setTitle:@"AIM ELSU S2" forState:UIControlStateNormal];
+        [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
+        [self.btnAimPredict setTitle:@"AIM PREDICT" forState:UIControlStateNormal];
         [self.btnAimElsuLowPct setTitle:@"LOWEST % HP" forState:UIControlStateNormal];
         [self.btnAimElsuLowHp setTitle:@"LOWEST HP" forState:UIControlStateNormal];
         [self.btnAimElsuNearAim setTitle:@"NEAREST AIM" forState:UIControlStateNormal];
+        [self.btnAimRangeLine setTitle:@"RANGE AIM LINE" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"RESET MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
 
@@ -1140,6 +1257,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         if (self.sliderMapX) self.sliderMapX.name = @"MINIMAP X";
         if (self.sliderMapY) self.sliderMapY.name = @"MINIMAP Y";
     }
+    [self refreshAimTargetDropdownTitle];
 }
 
 - (void)resetToDefaults {
@@ -1157,6 +1275,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedAutoExecuteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAimElsuEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedAimElsuPredictEnabledKey];
+    [defaults setBool:YES forKey:kDSHostedAimElsuRangeLineEnabledKey];
     [defaults setInteger:kDSLQAimElsuTargetModeDefault forKey:kDSHostedAimElsuTargetModeKey];
     [defaults setBool:NO forKey:kDSHostedCamZoomEnabledKey];
     [defaults setDouble:1.0 forKey:kDSHostedCamZoomValueKey];
@@ -1175,9 +1295,12 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAutoExecute.on = NO;
     self.btnCamZoom.on = NO;
     self.btnAimElsu.on = NO;
+    self.btnAimPredict.on = YES;
+    self.btnAimRangeLine.on = YES;
     self.btnAimElsuLowPct.on = NO;
     self.btnAimElsuLowHp.on = NO;
     self.btnAimElsuNearAim.on = NO;
+    [self refreshAimTargetDropdownTitle];
     [self.sliderCamZoom setSliderValue:1.0f];
     [self.sliderMapX setSliderValue:0.0f];
     [self.sliderMapY setSliderValue:0.0f];
@@ -1195,6 +1318,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_auto_execute_set(false);
     ds_lq_aim_elsu_set(false);
+    ds_lq_aim_elsu_predict_set(true);
+    ds_lq_aim_elsu_range_line_set(true);
     ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
     ds_lq_camera_zoom_set(false, 1.0f);
     ds_hosted_minimap_set_offset(CGPointZero);

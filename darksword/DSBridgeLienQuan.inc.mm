@@ -263,6 +263,7 @@ static uint64_t g_dslqAutoExecuteHostActor = 0;
 static uint32_t g_dslqAutoExecuteHostPlayerId = 0;
 static CFAbsoluteTime g_dslqAutoExecuteLastEnqueue = 0;
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
+static std::atomic<bool> g_dslqAimElsuPredictEnabled(true);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
 static const float kDSLQAimElsuS2MaxRange = 25.5f;
@@ -1456,6 +1457,12 @@ static void ds_lq_aim_elsu_set(bool enabled) {
     g_dslqAimElsuEnabled.store(enabled, std::memory_order_release);
     [NSUserDefaults.standardUserDefaults
         setBool:enabled forKey:kDSHostedAimElsuEnabledKey];
+}
+
+static void ds_lq_aim_elsu_predict_set(bool enabled) {
+    g_dslqAimElsuPredictEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults
+        setBool:enabled forKey:kDSHostedAimElsuPredictEnabledKey];
 }
 
 static int32_t ds_lq_aim_elsu_target_mode(void) {
@@ -4482,13 +4489,19 @@ static bool ds_lq_aim_elsu_compute_target(uint64_t hostActor,
     if (bestIdx < 0) return false;
 
     // Elsu S2 bullet speed: 25.0m / 0.44s = 56.818 m/s, plus ~0.085s
-    // release-to-projectile cast/network lead.
-    const float bulletSpeed = 25.0f / 0.44f;
-    const float castDelay = 0.085f;
-    float predicted[3] = {};
-    ds_lq_aim_elsu_predict(myPos, enemyPositions[bestIdx],
-                           enemyVelocities[bestIdx],
-                           bulletSpeed, castDelay, predicted);
+    // release-to-projectile cast/network lead (when Aim Predict is ON).
+    float predicted[3] = {
+        enemyPositions[bestIdx][0],
+        enemyPositions[bestIdx][1],
+        enemyPositions[bestIdx][2],
+    };
+    if (g_dslqAimElsuPredictEnabled.load(std::memory_order_acquire)) {
+        const float bulletSpeed = 25.0f / 0.44f;
+        const float castDelay = 0.085f;
+        ds_lq_aim_elsu_predict(myPos, enemyPositions[bestIdx],
+                               enemyVelocities[bestIdx],
+                               bulletSpeed, castDelay, predicted);
+    }
     float dirX = predicted[0] - myPos[0];
     float dirZ = predicted[2] - myPos[2];
     float dirLen = sqrtf(dirX * dirX + dirZ * dirZ);
@@ -4560,6 +4573,12 @@ static void ds_lq_aim_elsu_tick(CFAbsoluteTime now, uint64_t hostActor) {
         bool enabled = [NSUserDefaults.standardUserDefaults
             boolForKey:kDSHostedAimElsuEnabledKey];
         g_dslqAimElsuEnabled.store(enabled, std::memory_order_release);
+        id storedPredict = [NSUserDefaults.standardUserDefaults
+            objectForKey:kDSHostedAimElsuPredictEnabledKey];
+        bool predictOn = storedPredict
+            ? [NSUserDefaults.standardUserDefaults
+                boolForKey:kDSHostedAimElsuPredictEnabledKey] : true;
+        g_dslqAimElsuPredictEnabled.store(predictOn, std::memory_order_release);
         int32_t mode = (int32_t)[NSUserDefaults.standardUserDefaults
             integerForKey:kDSHostedAimElsuTargetModeKey];
         if (mode < kDSLQAimElsuTargetModeDefault ||
