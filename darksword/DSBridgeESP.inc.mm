@@ -751,6 +751,7 @@ static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static void ds_lq_auto_execute_set(bool enabled);
 static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct);
+static void ds_lq_auto_edras_set(bool enabled);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
 static void ds_lq_aim_elsu_predict_set(bool enabled);
