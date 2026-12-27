@@ -5827,49 +5827,23 @@ static bool ds_lq_edras_send_directional_skill(uint64_t framework,
                                                int32_t skillId,
                                                float dx, float dz,
                                                int32_t posX, int32_t posZ) {
-    if (!skillId) return false;
-#pragma pack(push, 1)
-    struct {
-        int16_t degree;
-        uint16_t pad;
-        int32_t slotType;
-        int32_t skillId;
-        uint8_t isTouchUse;
-    } body = {};
-#pragma pack(pop)
-    body.degree = ds_lq_edras_dir_to_degree(dx, dz);
-    body.slotType = slotType;
-    body.skillId = skillId;
-    body.isTouchUse = 1;
-    bool ok = ds_lq_enqueue_frame_cmd(
-        framework, playerId,
-        kDSLienQuanMsgUseDirectionalSkillCmdTypeInfoRva,
-        "MsgUseDirectionalSkillCommand",
-        &g_dslqEdrasDirSkillCache, &body, sizeof(body));
-    if (!ok && targetObjId > 0) {
-        // Fallback via proven MsgRequestUseSkillTarget + SkillControlIndicator.
-        uint64_t indicator = ds_lq_find_host_skill_indicator(
-            hostActor, slotType);
-        if (ds_lq_valid(indicator) && g_dslqVmMap) {
-            float dirVec[3] = {dx, 0.0f, dz};
-            float posVec[3] = {(float)posX / 1000.0f, 0.0f, (float)posZ / 1000.0f};
-            (void)ds_debug_write_bytes(
-                g_dslqVmMap, indicator + kDSLienQuanIndicatorUseSkillDirOffset,
-                dirVec, sizeof(dirVec));
-            (void)ds_debug_write_bytes(
-                g_dslqVmMap, indicator + kDSLienQuanIndicatorUseSkillPosOffset,
-                posVec, sizeof(posVec));
-        }
-        ok = ds_lq_enqueue_skill_message(
-            framework, playerId, targetObjId, skillId, slotType);
-        snprintf(g_dslqEdrasLastSendBuf, sizeof(g_dslqEdrasLastSendBuf),
-                 "req%d:%s(%s)", slotType, ok ? "ok" : "no",
-                 g_dslqEdrasDirSkillCache.errTag);
-        return ok;
+    if (!skillId || !targetObjId) return false;
+    uint64_t indicator = ds_lq_find_host_skill_indicator(
+        hostActor, slotType);
+    if (ds_lq_valid(indicator) && g_dslqVmMap) {
+        float dirVec[3] = {dx, 0.0f, dz};
+        float posVec[3] = {(float)posX / 1000.0f, 0.0f, (float)posZ / 1000.0f};
+        (void)ds_debug_write_bytes(
+            g_dslqVmMap, indicator + kDSLienQuanIndicatorUseSkillDirOffset,
+            dirVec, sizeof(dirVec));
+        (void)ds_debug_write_bytes(
+            g_dslqVmMap, indicator + kDSLienQuanIndicatorUseSkillPosOffset,
+            posVec, sizeof(posVec));
     }
+    bool ok = ds_lq_enqueue_skill_message(
+        framework, playerId, targetObjId, skillId, slotType);
     snprintf(g_dslqEdrasLastSendBuf, sizeof(g_dslqEdrasLastSendBuf),
-             "dir%d:%s(%s,c%d)", slotType, ok ? "ok" : "no",
-             g_dslqEdrasDirSkillCache.errTag, g_dslqEdrasDirSkillCache.classId);
+             "req%d:%s", slotType, ok ? "ok" : "no");
     return ok;
 }
 
@@ -6521,16 +6495,6 @@ static void ds_lq_auto_edras_step(void) {
     auto castSkill = [&](int s, const DSLQEdrasTarget &t) {
         float dx = 0.0f, dz = 1.0f;
         computeDir(t, &dx, &dz);
-        if (s == 2) {
-            ds_lq_edras_send_attack(framework, playerId, false, 0);
-            if (ds_lq_edras_send_charge_skill(
-                    framework, playerId, mapSkillSlot(2), 0,
-                    dx, dz, t.posX, t.posZ)) {
-                combo.chargingSkill = 2;
-                combo.chargeStartMs = now;
-                return;
-            }
-        }
         if (!ds_lq_edras_send_directional_skill(
                 framework, playerId, hostActor, (uint32_t)t.objId,
                 mapSkillSlot(s), state.skillId[s], dx, dz, t.posX, t.posZ)) {
@@ -6749,49 +6713,10 @@ static void ds_lq_auto_edras_step(void) {
         }
     }
 
-    // 8. Execute active Swipe Cancel (move jitter + stop + attack).
+    // 8. Swipe cancel disabled in out-of-process EnginePipe mode (no 250ms stall).
     if (combo.isActive && combo.swipeCancelSkill) {
-        if (state.activeSlot == ds_lq_edras_map_slot(combo.swipeCancelSkill) &&
-            now - combo.swipeStartMs < kEdrasSwipeCancelMaxMs) {
-            ds_lq_edras_send_move_dir(framework, playerId,
-                                      combo.swipeDirX, combo.swipeDirZ,
-                                      combo.swipeStepCount++);
-            combo.isMovingFromSwipe = true;
-            os_unfair_lock_unlock(&g_dslqEdrasLock);
-            return;
-        }
-        if (combo.isMovingFromSwipe && !userSteering) {
-            ds_lq_edras_send_stop_move(framework, playerId);
-        }
         combo.isMovingFromSwipe = false;
-        const DSLQEdrasTarget &t = hasBestTarget ? bestTarget : combo.lockedTarget;
-        ds_lq_edras_send_attack(framework, playerId, true, (uint32_t)t.objId);
-        combo.isHoldingAttackCmd = true;
         combo.swipeCancelSkill = 0;
-        os_unfair_lock_unlock(&g_dslqEdrasLock);
-        return;
-    }
-
-    // 9. Trigger Swipe Cancel after S1 or S2 wave/cut.
-    if (combo.isActive && !combo.hasSwipedCancel &&
-        (combo.lastCastSkill == 1 || combo.lastCastSkill == 2) &&
-        state.activeSlot == combo.lastCastSkill &&
-        (int32_t)(state.activeStartMs - combo.lastCastSentMs) >= 0) {
-        uint32_t runElapsedMs = now - state.activeStartMs;
-        bool shouldCancel = false;
-        if (combo.lastCastSkill == 2) {
-            shouldCancel = (countSkillWaves(2, state.activeStartMs) >= kEdrasSkill2CutWaveCount) ||
-                (runElapsedMs >= kEdrasSkill2CutFallbackMs);
-        } else {
-            shouldCancel = (state.lastCdCutMs &&
-                (int32_t)(state.lastCdCutMs - state.activeStartMs) >= 0) ||
-                (runElapsedMs >= kEdrasSkill1CutFallbackMs);
-        }
-        if (shouldCancel) {
-            startSwipeCancel(combo.lastCastSkill);
-            os_unfair_lock_unlock(&g_dslqEdrasLock);
-            return;
-        }
     }
 
     // 10. Pick next God Form skill in combo rotation.
