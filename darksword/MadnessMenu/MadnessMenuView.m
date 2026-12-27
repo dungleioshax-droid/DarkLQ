@@ -98,7 +98,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuLowHp;
 @property (nonatomic, strong) MenuToggleButton *btnAimElsuNearAim;
 @property (nonatomic, strong) MenuToggleButton *btnAimRangeLine;
-@property (nonatomic, strong) MenuToggleButton *btnAutoEdras;
 
 // Tab 2: Misc widgets
 @property (nonatomic, strong) UILabel *headerMisc;
@@ -168,7 +167,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     BOOL aimPredict = [defaults boolForKey:kDSHostedAimElsuPredictEnabledKey];
     BOOL aimRangeLine = [defaults boolForKey:kDSHostedAimElsuRangeLineEnabledKey];
     int32_t aimElsuMode = (int32_t)[defaults integerForKey:kDSHostedAimElsuTargetModeKey];
-    BOOL autoEdras = [defaults boolForKey:kDSHostedAutoEdrasEnabledKey];
     BOOL camEnabled = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
     id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
     float initialZoom = storedZoom ? (float)[storedZoom doubleValue] : 1.0f;
@@ -193,7 +191,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_aim_elsu_predict_set(aimPredict);
     ds_lq_aim_elsu_range_line_set(aimRangeLine);
     ds_lq_aim_elsu_target_mode_set(aimElsuMode);
-    ds_lq_auto_edras_set(autoEdras);
     ds_lq_camera_zoom_set(camEnabled, initialZoom);
 
     id savedSidebar = [defaults objectForKey:@"madness_sidebar_expanded"];
@@ -615,8 +612,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 
     CGFloat dropdownBoxH = self.aimTargetDropdownOpen ? 112.0f : 0.0f;
     CGFloat rangeLineY = self.aimTargetDropdownOpen ? (130.0f + dropdownBoxH + 8.0f) : 138.0f;
-    CGFloat autoEdrasY = rangeLineY + btnH + 6.0f;
-    CGFloat pageAimH = MAX(220.0f, autoEdrasY + btnH + 14.0f);
+    CGFloat pageAimH = MAX(200.0f, rangeLineY + btnH + 14.0f);
 
     if (self.tabPages.count >= 3) {
         self.tabPages[0].frame = CGRectMake(0, 0, pageW, 344.0f);
@@ -650,7 +646,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAimElsuLowHp.frame = CGRectMake(6, 41, optW, 30);
     self.btnAimElsuNearAim.frame = CGRectMake(6, 76, optW, 30);
     self.btnAimRangeLine.frame = CGRectMake(x0, rangeLineY, fullW, btnH);
-    self.btnAutoEdras.frame = CGRectMake(x0, autoEdrasY, fullW, btnH);
 
     // Tab 2: MISC
     self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
@@ -995,7 +990,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeLowestHpPct);
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
-    ds_lq_auto_edras_set(false);
         }
         [weakSelf refreshAimTargetDropdownTitle];
         if (weakSelf.aimTargetDropdownOpen) [weakSelf toggleAimTargetDropdown:nil];
@@ -1010,7 +1004,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeLowestHp);
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
-    ds_lq_auto_edras_set(false);
         }
         [weakSelf refreshAimTargetDropdownTitle];
         if (weakSelf.aimTargetDropdownOpen) [weakSelf toggleAimTargetDropdown:nil];
@@ -1025,7 +1018,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeNearestAim);
         } else {
             ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
-    ds_lq_auto_edras_set(false);
         }
         [weakSelf refreshAimTargetDropdownTitle];
         if (weakSelf.aimTargetDropdownOpen) [weakSelf toggleAimTargetDropdown:nil];
@@ -1037,13 +1029,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAimElsuRangeLineEnabledKey];
         ds_lq_aim_elsu_range_line_set(isOn);
         ds_hosted_apply_lq();
-    };
-
-    self.btnAutoEdras = [self btn:@"AUTO COMBO EDRAS" frame:CGRectMake(x0, 174, fullW, btnH) inView:pageAim italic:NO];
-    self.btnAutoEdras.on = [defaults boolForKey:kDSHostedAutoEdrasEnabledKey];
-    self.btnAutoEdras.onToggle = ^(BOOL isOn) {
-        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAutoEdrasEnabledKey];
-        ds_lq_auto_edras_set(isOn);
     };
     [self refreshAimTargetDropdownTitle];
 
@@ -1280,7 +1265,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAimElsuLowPct setTitle:@"% MÁU THẤP" forState:UIControlStateNormal];
         [self.btnAimElsuLowHp setTitle:@"MÁU THẤP NHẤT" forState:UIControlStateNormal];
         [self.btnAimElsuNearAim setTitle:@"GẦN TIA NGẮM" forState:UIControlStateNormal];
-        [self.btnAutoEdras setTitle:@"AUTO COMBO EDRAS" forState:UIControlStateNormal];
         [self.btnAimRangeLine setTitle:@"LINE AIM TRONG TẦM CHIÊU" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"ĐẶT LẠI MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
@@ -1318,7 +1302,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAimElsuLowPct setTitle:@"LOWEST % HP" forState:UIControlStateNormal];
         [self.btnAimElsuLowHp setTitle:@"LOWEST HP" forState:UIControlStateNormal];
         [self.btnAimElsuNearAim setTitle:@"NEAREST AIM" forState:UIControlStateNormal];
-        [self.btnAutoEdras setTitle:@"AUTO COMBO EDRAS" forState:UIControlStateNormal];
         [self.btnAimRangeLine setTitle:@"RANGE AIM LINE" forState:UIControlStateNormal];
         [self.btnResetMap setTitle:@"RESET MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
@@ -1352,7 +1335,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setBool:YES forKey:kDSHostedAimElsuPredictEnabledKey];
     [defaults setBool:YES forKey:kDSHostedAimElsuRangeLineEnabledKey];
     [defaults setInteger:kDSLQAimElsuTargetModeDefault forKey:kDSHostedAimElsuTargetModeKey];
-    [defaults setBool:NO forKey:kDSHostedAutoEdrasEnabledKey];
     [defaults setBool:NO forKey:kDSHostedCamZoomEnabledKey];
     [defaults setDouble:1.0 forKey:kDSHostedCamZoomValueKey];
 
@@ -1378,7 +1360,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAimElsuLowPct.on = NO;
     self.btnAimElsuLowHp.on = NO;
     self.btnAimElsuNearAim.on = NO;
-    self.btnAutoEdras.on = NO;
     [self refreshAimTargetDropdownTitle];
     [self.sliderCamZoom setSliderValue:1.0f];
     [self.sliderMapX setSliderValue:0.0f];
@@ -1402,7 +1383,6 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_aim_elsu_predict_set(true);
     ds_lq_aim_elsu_range_line_set(true);
     ds_lq_aim_elsu_target_mode_set(kDSLQAimElsuTargetModeDefault);
-    ds_lq_auto_edras_set(false);
     ds_lq_camera_zoom_set(false, 1.0f);
     ds_hosted_minimap_set_offset(CGPointZero);
     ds_hosted_apply_lq();
