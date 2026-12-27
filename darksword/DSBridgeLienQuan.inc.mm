@@ -5597,6 +5597,21 @@ static DSLQFrameCmdCache g_dslqEdrasChargeSkillCache = {};
 static DSLQFrameCmdCache g_dslqEdrasAttackCache = {};
 static DSLQFrameCmdCache g_dslqEdrasMoveCache = {};
 static DSLQFrameCmdCache g_dslqEdrasStopMoveCache = {};
+static char g_dslqEdrasDebugBuf[192] = {};
+static char g_dslqEdrasLastSendBuf[64] = "none";
+
+static bool ds_lq_auto_edras_debug_status(char *out, size_t outSize) {
+    if (!out || !outSize) return false;
+    if (!g_dslqAutoEdrasEnabled.load(std::memory_order_acquire)) {
+        out[0] = '\0';
+        return false;
+    }
+    os_unfair_lock_lock(&g_dslqEdrasLock);
+    snprintf(out, outSize, "%s",
+             g_dslqEdrasDebugBuf[0] ? g_dslqEdrasDebugBuf : "EDRAS: waiting tick");
+    os_unfair_lock_unlock(&g_dslqEdrasLock);
+    return true;
+}
 
 static inline int32_t ds_lq_edras_map_slot(int skillIndex) {
     return skillIndex == 3 ? kEdrasSkill3SlotType : skillIndex;
@@ -5636,10 +5651,14 @@ static bool ds_lq_edras_send_directional_skill(uint64_t framework,
     body.slotType = slotType;
     body.skillId = skillId;
     body.isTouchUse = 1;
-    return ds_lq_enqueue_frame_cmd(
+    bool ok = ds_lq_enqueue_frame_cmd(
         framework, playerId,
         kDSLienQuanMsgUseDirectionalSkillCmdTypeInfoRva,
         &g_dslqEdrasDirSkillCache, &body, sizeof(body));
+    snprintf(g_dslqEdrasLastSendBuf, sizeof(g_dslqEdrasLastSendBuf),
+             "dir%d:%s(c%d)", slotType, ok ? "ok" : "no",
+             g_dslqEdrasDirSkillCache.classId);
+    return ok;
 }
 
 static bool ds_lq_edras_send_charge_skill(uint64_t framework,
@@ -5662,10 +5681,14 @@ static bool ds_lq_edras_send_charge_skill(uint64_t framework,
     body.degree = ds_lq_edras_dir_to_degree(dx, dz);
     body.posX = posX;
     body.posZ = posZ;
-    return ds_lq_enqueue_frame_cmd(
+    bool ok = ds_lq_enqueue_frame_cmd(
         framework, playerId,
         kDSLienQuanMsgUseChargeSkillCmdTypeInfoRva,
         &g_dslqEdrasChargeSkillCache, &body, sizeof(body));
+    snprintf(g_dslqEdrasLastSendBuf, sizeof(g_dslqEdrasLastSendBuf),
+             "chg%d.%u:%s(c%d)", slotType, state, ok ? "ok" : "no",
+             g_dslqEdrasChargeSkillCache.classId);
+    return ok;
 }
 
 static bool ds_lq_edras_send_attack(uint64_t framework,
@@ -6203,6 +6226,14 @@ static void ds_lq_auto_edras_step(void) {
     DSLQEdrasTarget bestTarget = {};
     bool hasBestTarget = ds_lq_edras_select_target(state, hostActor, &bestTarget);
 
+    snprintf(g_dslqEdrasDebugBuf, sizeof(g_dslqEdrasDebugBuf),
+             "EDRAS sl=%d atk=%d mv=%d tgt=%d cd=%d/%d/%d r=%d%d%d %s",
+             curSlot, userAttackHeld ? 1 : 0, execMoving ? 1 : 0,
+             hasBestTarget ? bestTarget.objId : 0,
+             cd[1], cd[2], cd[3],
+             slotReady[1] ? 1 : 0, slotReady[2] ? 1 : 0, slotReady[3] ? 1 : 0,
+             g_dslqEdrasLastSendBuf);
+
     auto mapSkillSlot = [&](int s) -> int32_t {
         return (s == 3) ? (state.skill3SlotType ? state.skill3SlotType : kEdrasSkill3SlotType) : s;
     };
@@ -6677,6 +6708,14 @@ static void ds_lq_auto_edras_tick(CFAbsoluteTime now, uint64_t framework,
     if (!isEdras) {
         if (g_dslqEdrasLocalActive.load(std::memory_order_acquire)) {
             ds_lq_auto_edras_reset_runtime();
+        }
+        if (g_dslqAutoEdrasEnabled.load(std::memory_order_acquire)) {
+            os_unfair_lock_lock(&g_dslqEdrasLock);
+            snprintf(g_dslqEdrasDebugBuf, sizeof(g_dslqEdrasDebugBuf),
+                     "EDRAS: wait hero=%u fw=%d act=%d pid=%u",
+                     hostConfigId, framework ? 1 : 0,
+                     ds_lq_valid(hostActor) ? 1 : 0, hostPlayerId);
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
         }
         return;
     }

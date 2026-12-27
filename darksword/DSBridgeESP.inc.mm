@@ -752,6 +752,7 @@ static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static void ds_lq_auto_execute_set(bool enabled);
 static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct);
 static void ds_lq_auto_edras_set(bool enabled);
+static bool ds_lq_auto_edras_debug_status(char *out, size_t outSize);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
 static void ds_lq_aim_elsu_predict_set(bool enabled);
@@ -1412,6 +1413,7 @@ static CATextLayer *g_hostedLQUltimateLabels[5] = {};
 static CATextLayer *g_hostedLQTalentLabels[5] = {};
 static CALayer *g_hostedLQMonsterViews[kDSLQMaxMonsters] = {};
 static CATextLayer *g_hostedLQMonsterHealthLabels[kDSLQMaxMonsters] = {};
+static CATextLayer *g_hostedLQEdrasDebugLabel = nil;
 static CALayer *g_hostedLQMonsterMinimapViews[kDSLQMaxMonsters] = {};
 static uint64_t g_hostedLQMonsterActors[kDSLQMaxMonsters] = {};
 static uint32_t g_hostedLQMonsterConfigIds[kDSLQMaxMonsters] = {};
@@ -2207,6 +2209,8 @@ static void ds_hosted_lq_hide_all(void) {
         if (g_hostedLQMonsterMinimapViews[i])
             g_hostedLQMonsterMinimapViews[i].hidden = YES;
     }
+    if (g_hostedLQEdrasDebugLabel)
+        g_hostedLQEdrasDebugLabel.hidden = YES;
 }
 
 static void ds_hosted_lq_reset_slots(BOOL clearContents) {
@@ -2530,6 +2534,19 @@ static void ds_hosted_apply_lq(void) {
     const DSHostedLQMinimapLayout &markerLayout =
         usingBigMap ? bigMinimapLayout : minimapLayout;
     ++g_hostedLQRenderSequence;
+    if (g_hostedLQEdrasDebugLabel && g_hostedLayer) {
+        char edrasDbg[192] = {};
+        if (ds_lq_auto_edras_debug_status(edrasDbg, sizeof(edrasDbg))) {
+            CGFloat w = g_hostedLayer.bounds.size.width;
+            g_hostedLQEdrasDebugLabel.frame = CGRectMake(
+                MAX(8.0, (w - 560.0) * 0.5), 30.0, MIN(560.0, w - 16.0), 18.0);
+            g_hostedLQEdrasDebugLabel.string =
+                [NSString stringWithUTF8String:edrasDbg];
+            g_hostedLQEdrasDebugLabel.hidden = NO;
+        } else {
+            g_hostedLQEdrasDebugLabel.hidden = YES;
+        }
+    }
     for (int i = 0; i < count; i++) {
         const DSLQProjectedHero &hero = heroes[i];
         int slot = ds_hosted_lq_slot_for_identity(hero.playerId, hero.actor,
@@ -3724,6 +3741,21 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
             [g_hostedLayer addSublayer:mapDot];
             g_hostedLQMonsterMinimapViews[i] = mapDot;
         }
+
+        CATextLayer *edrasLbl = [CATextLayer layer];
+        edrasLbl.actions = noAnim;
+        edrasLbl.contentsScale = scale;
+        edrasLbl.alignmentMode = kCAAlignmentCenter;
+        edrasLbl.fontSize = 11.0;
+        edrasLbl.font = (__bridge CFTypeRef)
+            [UIFont monospacedSystemFontOfSize:11.0 weight:UIFontWeightBold];
+        edrasLbl.foregroundColor = UIColor.yellowColor.CGColor;
+        edrasLbl.backgroundColor =
+            [UIColor colorWithWhite:0.0 alpha:0.65].CGColor;
+        edrasLbl.cornerRadius = 4.0;
+        edrasLbl.hidden = YES;
+        [g_hostedLayer addSublayer:edrasLbl];
+        g_hostedLQEdrasDebugLabel = edrasLbl;
 
         ds_hosted_lq_reset_slots(YES);
     }
