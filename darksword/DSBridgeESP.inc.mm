@@ -833,6 +833,8 @@ static NSString * const kDSHostedAimElsuRangeLineEnabledKey =
     @"lq_aim_elsu_range_line_enabled";
 static NSString * const kDSHostedAimElsuTargetModeKey =
     @"lq_aim_elsu_target_mode";
+static NSString * const kDSHostedAutoEdrasEnabledKey =
+    @"lq_auto_edras_enabled";
 
 static std::atomic<bool> g_hostedAimElsuRangeLineEnabled(true);
 

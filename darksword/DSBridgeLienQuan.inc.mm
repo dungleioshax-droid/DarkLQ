@@ -123,7 +123,28 @@ static const uint64_t kDSLienQuanIndicatorBtnDragOffset = 0x110ULL;
 //   isCharging @ +0x00, chargingTime @ +0x0C, skillSlot @ +0x20.
 static const uint64_t kDSLienQuanChargeSkillContextOffset = 0x158ULL;
 static const uint32_t kDSLienQuanHeroIdElsu = 196U;
+static const uint32_t kDSLienQuanHeroIdEdras = 595U;
 static const uint64_t kDSLienQuanVisualSkillIdOffset = 0x18ULL;
+// Edras Auto Combo offsets & TypeInfo RVAs (verified against dump.cs & script.json).
+static const uint64_t kDSLienQuanActorRootMetaActorTypeOffset = 0x68ULL; // TheActorMeta(0x58) + ActorType(0x10)
+static const uint64_t kDSLienQuanLSkillCompCurUseSkillOffset = 0x48ULL;
+static const uint64_t kDSLienQuanBaseSkillIdOffset = 0x20ULL;
+static const uint64_t kDSLienQuanBaseSkillCurActionPtrOffset = 0x38ULL; // curAction(0x30) PoolObjHandle obj(+0x08)
+static const uint64_t kDSLienQuanBaseSkillContextOffset = 0x50ULL;
+static const uint64_t kDSLienQuanSkillContextSlotTypeOffset = 0x24ULL;
+static const uint64_t kDSLienQuanBulletWrapperOwnerPtrOffset = 0x6A0ULL; // m_bulletOwner(0x698) + 0x08
+static const uint64_t kDSLienQuanBulletWrapperSkillOffset = 0x6A8ULL;
+static const uint64_t kDSLienQuanCBattleBattleFormOffset = 0x10ULL;
+static const uint64_t kDSLienQuanFightFormSkillBtnMgrOffset = 0x08ULL;
+static const uint64_t kDSLienQuanBtnMgrIsChargingOffset = 0x96ULL;
+static const uint64_t kDSLienQuanBtnMgrChargingSlotOffset = 0x98ULL;
+static const uint64_t kDSLienQuanBtnMgrHasSendCommonAtkOffset = 0xFCULL;
+static const uint64_t kDSLienQuanPlayerMovementExecMovingOffset = 0x92ULL;
+static const uint64_t kDSLienQuanMsgUseDirectionalSkillCmdTypeInfoRva = 0x0D0C38A0ULL;
+static const uint64_t kDSLienQuanMsgUseChargeSkillCmdTypeInfoRva = 0x0D0C3880ULL;
+static const uint64_t kDSLienQuanMsgUseCommonAttackCmdTypeInfoRva = 0x0D0C3890ULL;
+static const uint64_t kDSLienQuanMsgMoveDirectionCmdTypeInfoRva = 0x0D0C33C8ULL;
+static const uint64_t kDSLienQuanMsgStopMoveCmdTypeInfoRva = 0x0D0C37E8ULL;
 // NucleusDrive.Share.MsgRequestUseSkillTarget_TypeInfo and the
 // ClassObjPool<MsgRequestUseSkillTarget>.Get() MethodInfo for that type.
 static const uint64_t kDSLienQuanMsgUseSkillTargetTypeInfoRva = 0x0D0C3638ULL;
@@ -277,6 +298,8 @@ static std::atomic<int32_t> g_dslqAimElsuTargetMode(
     kDSLQAimElsuTargetModeDefault);
 static const float kDSLQAimElsuS2MaxRange = 25.5f;
 static bool g_dslqAimElsuLoadedDefaults = false;
+static std::atomic<bool> g_dslqAutoEdrasEnabled(false);
+static bool g_dslqAutoEdrasLoadedDefaults = false;
 
 // "Hiện Địch" master switch for the hosted overlay (on by default so older
 // installs keep their ESP behaviour until the user turns it off).
@@ -1276,6 +1299,7 @@ static bool ds_lq_previous_lerp_position(uint64_t epoch, uint64_t actor,
     return false;
 }
 
+static void ds_lq_auto_edras_reset_runtime(void);
 static void ds_lq_reset_runtime_cache(void) {
     ds_lq_clear_live_sources();
     ds_lq_reset_lerp_positions();
@@ -1341,6 +1365,7 @@ static void ds_lq_reset_runtime_cache(void) {
     g_dslqAutoArcticOrbLastEnqueue = 0;
     g_dslqAutoArcticOrbLastHostHp = 0;
     g_dslqAutoArcticOrbLastDamagedAt = 0;
+    ds_lq_auto_edras_reset_runtime();
     g_dslqCachedViewportValid = false;
     memset(g_dslqCachedViewport, 0, sizeof(g_dslqCachedViewport));
     g_dslqRosterLocked = false;
@@ -1473,6 +1498,15 @@ static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct) {
         setBool:enabled forKey:kDSHostedAutoArcticOrbEnabledKey];
     [NSUserDefaults.standardUserDefaults
         setDouble:(double)hpPct forKey:kDSHostedAutoArcticOrbHpPctKey];
+}
+
+static void ds_lq_auto_edras_reset_runtime(void);
+
+static void ds_lq_auto_edras_set(bool enabled) {
+    g_dslqAutoEdrasEnabled.store(enabled, std::memory_order_release);
+    [NSUserDefaults.standardUserDefaults
+        setBool:enabled forKey:kDSHostedAutoEdrasEnabledKey];
+    if (!enabled) ds_lq_auto_edras_reset_runtime();
 }
 
 static bool ds_lq_aim_elsu_enabled(void) {
@@ -3937,7 +3971,7 @@ static bool ds_lq_find_smite_message_donor(
     uint32_t targetSize = 0;
     if (!out || !pooledBase ||
         !ds_lq_read_class_instance_size(targetClass, &targetSize) ||
-        targetSize < 0x58) return false;
+        targetSize < 0x48) return false;
 
     uint64_t repository = ds_lq_singleton_instance_from_methodinfo(
         kDSLienQuanObjectPoolRepositoryMethodInfoRva);
@@ -4228,6 +4262,241 @@ static bool ds_lq_enqueue_smite_message(uint64_t framework,
                                         int32_t skillId) {
     return ds_lq_enqueue_skill_message(framework, playerId, targetId,
                                        skillId, 5);
+}
+
+typedef struct {
+    uint64_t targetClass;
+    uint64_t pool;
+    int32_t classId;
+} DSLQFrameCmdCache;
+
+static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
+                                    uint32_t playerId,
+                                    uint64_t typeInfoRva,
+                                    DSLQFrameCmdCache *cache,
+                                    const void *cmdBody,
+                                    size_t cmdBodySize) {
+    if (!framework || !playerId || !typeInfoRva || !cache) return false;
+    if (cmdBodySize > 0x20) return false;
+    uint64_t targetClass = ds_lq_read_ptr(ds_lq_addr(typeInfoRva));
+    if (!targetClass) return false;
+
+    uint64_t hostLogic = ds_lq_read_ptr(
+        framework + kDSLienQuanKyriosHostLogicOffset);
+    uint32_t livePlayerId = 0;
+    if (!hostLogic ||
+        !ds_lq_read(hostLogic + kDSLienQuanHostPlayerIdOffset,
+                    &livePlayerId, sizeof(livePlayerId)) ||
+        livePlayerId != playerId) {
+        return false;
+    }
+
+    if (targetClass != cache->targetClass) {
+        cache->targetClass = targetClass;
+        cache->pool = 0;
+        cache->classId = 0;
+    }
+
+    uint64_t targetPool = 0;
+    uint64_t sourcePool = 0;
+    uint64_t sourceList = 0;
+    DSLQManagedListState sourceState = {};
+    uint64_t sourceSlot = 0;
+    uint64_t message = 0;
+    bool convertedDonor = false;
+
+    for (int attempt = 0; attempt < 2 && !targetPool; attempt++) {
+        uint64_t candidatePool = cache->pool;
+        int32_t candidateClassId = cache->classId;
+        if (!candidatePool) {
+            candidatePool = ds_lq_find_message_pool(
+                targetClass, &candidateClassId, false);
+            if (!candidatePool) {
+                if (candidateClassId > 0) {
+                    cache->classId = candidateClassId;
+                    break;
+                }
+                return false;
+            }
+        }
+        uint64_t candidateList = ds_lq_read_ptr(candidatePool + 0x08);
+        DSLQManagedListState candidateState = {};
+        if (ds_lq_read_managed_list(candidateList, &candidateState)) {
+            targetPool = candidatePool;
+            cache->pool = candidatePool;
+            cache->classId = candidateClassId;
+            if (candidateState.size <= 0) break;
+            uint64_t candidateSlot = candidateState.items +
+                kDSLienQuanManagedArrayDataOffset +
+                (uint64_t)(candidateState.size - 1) * sizeof(uint64_t);
+            uint64_t candidate = ds_lq_read_ptr(candidateSlot);
+            if (candidate && ds_lq_read_ptr(candidate) == targetClass) {
+                message = candidate;
+                sourcePool = candidatePool;
+                sourceList = candidateList;
+                sourceState = candidateState;
+                sourceSlot = candidateSlot;
+                break;
+            }
+            targetPool = 0;
+        }
+        cache->pool = 0;
+        cache->classId = 0;
+    }
+
+    int32_t targetClassId = cache->classId;
+    if (!targetPool && targetClassId <= 0) return false;
+
+    uint64_t oldMessageClass = targetClass;
+    if (!message) {
+        if (cmdBodySize == 0) return false;
+        DSLQSmiteMessageDonor donor = {};
+        if (!ds_lq_find_smite_message_donor(targetClass, targetPool, &donor))
+            return false;
+        sourcePool = donor.pool;
+        sourceList = ds_lq_read_ptr(sourcePool + 0x08);
+        if (!ds_lq_read_managed_list(sourceList, &sourceState) ||
+            sourceState.size <= 0) return false;
+        sourceSlot = sourceState.items + kDSLienQuanManagedArrayDataOffset +
+            (uint64_t)(sourceState.size - 1) * sizeof(uint64_t);
+        message = ds_lq_read_ptr(sourceSlot);
+        oldMessageClass = message ? ds_lq_read_ptr(message) : 0;
+        if (message != donor.message || oldMessageClass != donor.messageClass)
+            return false;
+        convertedDonor = true;
+    }
+
+    uint64_t adapter = ds_lq_read_ptr(framework + 0x20);
+    uint64_t pipe = adapter ? ds_lq_read_ptr(adapter + 0x10) : 0;
+    uint64_t frame = pipe ? ds_lq_read_ptr(pipe + 0x08) : 0;
+    uint64_t frameList = frame ? ds_lq_read_ptr(frame + 0x30) : 0;
+    DSLQManagedListState frameState = {};
+    if (!ds_lq_read_managed_list(frameList, &frameState) ||
+        frameState.size < 0 || (uint64_t)frameState.size >= frameState.capacity)
+        return false;
+
+    const size_t payloadLen = 0x34 + cmdBodySize;
+    uint32_t oldUsingSeq = 0;
+    uint64_t oldHolderRef = 0;
+    uint32_t oldReqSeq = 0;
+    uint8_t oldPayload[0x54] = {};
+    if (targetClassId <= 0 ||
+        !ds_lq_read(message + 0x08, &oldUsingSeq, sizeof(oldUsingSeq)) ||
+        !ds_lq_read(message + 0x10, &oldHolderRef, sizeof(oldHolderRef)) ||
+        (targetPool && !ds_lq_read(targetPool + 0x10, &oldReqSeq,
+                                   sizeof(oldReqSeq))) ||
+        !ds_lq_read(message + 0x18, oldPayload, payloadLen) ||
+        ds_lq_read_ptr(message) != oldMessageClass ||
+        !ds_lq_managed_list_unchanged(sourceState) ||
+        ds_lq_read_ptr(sourceSlot) != message ||
+        !ds_lq_managed_list_unchanged(frameState) ||
+        ds_lq_read_ptr(pipe + 0x08) != frame) return false;
+
+    uint64_t holderRef = targetPool ? ds_lq_read_ptr(targetPool + 0x18) : 0;
+    uint32_t nextSeq = targetPool ? (oldReqSeq + 1) : 0;
+    if (targetPool && !nextSeq) nextSeq = 1;
+    uint64_t oldSourceMetadata = ds_lq_list_metadata(
+        sourceState.size, sourceState.version);
+    uint64_t newSourceMetadata = ds_lq_list_metadata(
+        sourceState.size - 1, sourceState.version + 1);
+    bool sourceRemoved = ds_lq_write_verified(sourceList + 0x10,
+                                              &newSourceMetadata,
+                                              sizeof(newSourceMetadata));
+    if (!sourceRemoved) {
+        uint64_t observedMetadata = 0;
+        if (!ds_lq_read(sourceList + 0x10, &observedMetadata,
+                        sizeof(observedMetadata)) ||
+            observedMetadata != newSourceMetadata) return false;
+    }
+
+    auto rollbackSource = [&]() {
+        DSLQManagedListState current = {};
+        if (!ds_lq_read_managed_list(sourceList, &current) ||
+            current.items != sourceState.items ||
+            current.size != sourceState.size - 1 ||
+            current.version != sourceState.version + 1 ||
+            ds_lq_read_ptr(sourceSlot) != message) return;
+        ds_debug_write_bytes(g_dslqVmMap, message,
+                             &oldMessageClass, sizeof(oldMessageClass));
+        ds_debug_write_bytes(g_dslqVmMap, message + 0x18,
+                             oldPayload, payloadLen);
+        ds_debug_write_bytes(g_dslqVmMap, message + 0x08,
+                             &oldUsingSeq, sizeof(oldUsingSeq));
+        ds_debug_write_bytes(g_dslqVmMap, message + 0x10,
+                             &oldHolderRef, sizeof(oldHolderRef));
+        if (targetPool) {
+            ds_debug_write_bytes(g_dslqVmMap, targetPool + 0x10,
+                                 &oldReqSeq, sizeof(oldReqSeq));
+        }
+        ds_debug_write_bytes(g_dslqVmMap, sourceList + 0x10,
+                             &oldSourceMetadata, sizeof(oldSourceMetadata));
+    };
+
+    uint8_t payload[0x54] = {};
+    memcpy(payload, oldPayload, 0x10);
+    int32_t priority = 1;
+    memcpy(payload, &priority, sizeof(priority));
+    memcpy(payload + 0x10, &targetClassId, sizeof(targetClassId));
+    memcpy(payload + 0x14, &playerId, sizeof(playerId));
+    if (cmdBody && cmdBodySize > 0) {
+        memcpy(payload + 0x34, cmdBody, cmdBodySize);
+    }
+    bool objectReady = (!targetPool || holderRef) &&
+        (!convertedDonor || ds_lq_write_verified(
+            message, &targetClass, sizeof(targetClass))) &&
+        (!targetPool || ds_lq_write_verified(
+            targetPool + 0x10, &nextSeq, sizeof(nextSeq))) &&
+        ds_lq_write_verified(message + 0x08, &nextSeq, sizeof(nextSeq)) &&
+        ds_lq_write_verified(message + 0x10, &holderRef, sizeof(holderRef)) &&
+        ds_debug_write_bytes(g_dslqVmMap, message + 0x18, payload, payloadLen);
+    if (!objectReady || !ds_lq_managed_list_unchanged(frameState) ||
+        ds_lq_read_ptr(pipe + 0x08) != frame) {
+        rollbackSource();
+        return false;
+    }
+
+    uint64_t frameSlot = frameState.items +
+        kDSLienQuanManagedArrayDataOffset +
+        (uint64_t)frameState.size * sizeof(uint64_t);
+    uint64_t newFrameMetadata = ds_lq_list_metadata(
+        frameState.size + 1, frameState.version + 1);
+    bool slotReady = ds_lq_write_verified(frameSlot, &message,
+                                          sizeof(message));
+    if (!slotReady) {
+        uint64_t observedMessage = 0;
+        slotReady = ds_lq_read(frameSlot, &observedMessage,
+                               sizeof(observedMessage)) &&
+                    observedMessage == message;
+    }
+    if (!slotReady) {
+        rollbackSource();
+        return false;
+    }
+    bool published = ds_lq_write_verified(frameList + 0x10,
+                                          &newFrameMetadata,
+                                          sizeof(newFrameMetadata));
+    if (!published) {
+        uint64_t observedMetadata = 0;
+        bool metadataRead = ds_lq_read(frameList + 0x10,
+                                      &observedMetadata,
+                                      sizeof(observedMetadata));
+        if (metadataRead && observedMetadata == newFrameMetadata) {
+            published = true;
+        } else if (metadataRead && observedMetadata ==
+                   ds_lq_list_metadata(frameState.size,
+                                       frameState.version)) {
+            uint64_t zero = 0;
+            ds_debug_write_bytes(g_dslqVmMap, frameSlot,
+                                 &zero, sizeof(zero));
+            rollbackSource();
+            return false;
+        } else {
+            return true;
+        }
+    }
+    uint64_t zero = 0;
+    ds_debug_write_bytes(g_dslqVmMap, sourceSlot, &zero, sizeof(zero));
+    return true;
 }
 
 typedef struct {
@@ -5186,6 +5455,1212 @@ static void ds_lq_auto_arctic_orb_tick(CFAbsoluteTime now, uint64_t framework,
                                     orbSkillId, orbSlotType)) {
         g_dslqAutoArcticOrbLastEnqueue = now;
     }
+}
+
+#pragma mark - Auto Combo Edras (God Form / Animation Cancel & Swipe)
+
+static const int32_t kEdrasComboRangeMm = 6500;
+static const uint32_t kEdrasAttackLingerMs = 600;
+static const uint32_t kEdrasAttackHoldStaleMs = 1500;
+static const uint32_t kEdrasSkillConfirmTimeoutMs = 200;
+static const uint32_t kEdrasSkillFailCooldownMs = 250;
+static const uint32_t kEdrasHitWaitTimeoutMs = 350;
+static const uint32_t kEdrasAttackFallbackDelayMs = 120;
+static const uint32_t kEdrasSkill1AfterSkill3Ms = 1200;
+static const uint32_t kEdrasSkill3WaveWaitMs = 120;
+static const uint32_t kEdrasSkill2ReleaseInitMs = 195;
+static const uint32_t kEdrasSkill2ReleaseMinMs = 150;
+static const uint32_t kEdrasSkill2ReleaseMaxMs = 245;
+static const uint32_t kEdrasSkill2WaveEvalWindowMs = 220;
+static const uint32_t kEdrasEmpoweredAttackHitMs = 200;
+static const uint32_t kEdrasSkill2ChargeMaxMs = 460;
+static const uint32_t kEdrasSkill2EarlyChargeMs = 50;
+static const uint32_t kEdrasSkill2GradeWindowMs = 400;
+static const uint32_t kEdrasSkill2ResumeAttackMs = 200;
+static const int32_t kEdrasSkill2CancelChargeTick = 198;
+static const uint32_t kEdrasKeepAttackHoldMs = 250;
+static const int kEdrasSkill2MaxAttackTaps = 3;
+static const uint32_t kEdrasSkill2RetapIntervalMs = 70;
+static const int kEdrasSkill2CancelMaxTrials = 4;
+static const int32_t kEdrasCooldownCutThresholdMs = 600;
+static const int kEdrasSkill2CutWaveCount = 2;
+static const uint32_t kEdrasSkill2CutFallbackMs = 250;
+static const uint32_t kEdrasSkill1CutFallbackMs = 220;
+static const uint32_t kEdrasSwipeCancelMaxMs = 250;
+static const float kEdrasSwipeSideAngleRad = 1.0472f;
+static const int32_t kEdrasSkill3SlotType = 13;
+static const int kEdrasMaxTrackedBullets = 24;
+
+typedef struct {
+    int32_t objId;
+    int32_t posX;
+    int32_t posZ;
+    int32_t bodyRadiusMm;
+    bool valid;
+} DSLQEdrasTarget;
+
+typedef struct {
+    int32_t bulletId;
+    int32_t slotType;
+    uint32_t seenAtMs;
+} DSLQEdrasBulletRecord;
+
+typedef struct {
+    uint32_t lastTickMs;
+    int32_t posX;
+    int32_t posZ;
+    int32_t forwardX;
+    int32_t forwardZ;
+    int32_t activeSlot;
+    int32_t activeSkillId;
+    uint32_t activeStartMs;
+    int32_t lastFinishedSlot;
+    uint32_t lastFinishedMs;
+    uint32_t lastAttackStartMs;
+    uint32_t lastAttackEndMs;
+    uint32_t lastCdCutMs;
+    int32_t cooldownMs[4];
+    int32_t skillId[4];
+    bool skillReady[4];
+    bool isCharging;
+    int32_t chargeSlot;
+    int32_t chargeTimeMs;
+    uint32_t skill2CdStartMs;
+    int32_t skill2InitialCdMs;
+    int32_t skill2MaxCdMs;
+    bool skill2CutSameTick;
+    bool otherSkillOnCd;
+    int skill2CutGrade;
+    DSLQEdrasBulletRecord recentBullets[kEdrasMaxTrackedBullets];
+    int nextBulletIdx;
+} DSLQEdrasLogicState;
+
+typedef struct {
+    bool isActive;
+    int lastCastSkill;
+    uint32_t lastCastSentMs;
+    bool isWaitingConfirm;
+    bool chainSkill1AfterSkill3;
+    uint32_t skill3StartMs;
+    int chargingSkill;
+    uint32_t chargeStartMs;
+    int lastAlternatingSkill;
+    uint32_t lastFailMs[4];
+    DSLQEdrasTarget lockedTarget;
+    bool hasSwipedCancel;
+    bool isMovingFromSwipe;
+    int swipeCancelSkill;
+    uint32_t swipeStartMs;
+    int swipeStepCount;
+    float swipeDirX;
+    float swipeDirZ;
+    bool swipeSideToggle;
+    bool isHoldingAttackCmd;
+    bool pendingAttackAfterSkill2;
+    uint32_t skill2ReleaseMs;
+    uint32_t skill2ChargeStartMs;
+    bool releasedBeforeWave;
+    bool pendingSkill2WaveEval;
+    bool pendingSkill2CutGrade;
+    bool skill2UsedCancelRelease;
+    int skill2AttackTapCount;
+    uint32_t skill2LastTapMs;
+    uint32_t lastHoldAttackAtMs;
+    uint32_t lastReleaseAttackAtMs;
+    bool userAttackHeldPrev;
+    bool keepAttackAfterS2;
+    uint32_t keepAttackStartMs;
+    uint8_t moveSeq;
+} DSLQEdrasComboState;
+
+static os_unfair_lock g_dslqEdrasLock = OS_UNFAIR_LOCK_INIT;
+static CFAbsoluteTime g_dslqEdrasTimeBase = 0;
+static uint64_t g_dslqEdrasFramework = 0;
+static uint64_t g_dslqEdrasManager = 0;
+static uint64_t g_dslqEdrasHostActor = 0;
+static uint32_t g_dslqEdrasHostPlayerId = 0;
+static std::atomic<bool> g_dslqEdrasLocalActive(false);
+static dispatch_source_t g_dslqEdrasFastTimer = nil;
+
+static DSLQEdrasLogicState g_dslqEdrasLogic = {};
+static DSLQEdrasComboState g_dslqEdrasCombo = {};
+static uint32_t g_dslqEdrasSkill2ReleaseTargetMs = kEdrasSkill2ReleaseInitMs;
+static int g_dslqEdrasSkill2ReleaseMode = 0;
+static int g_dslqEdrasCancelTrials = 0;
+static int g_dslqEdrasCancelWins = 0;
+
+static DSLQFrameCmdCache g_dslqEdrasDirSkillCache = {};
+static DSLQFrameCmdCache g_dslqEdrasChargeSkillCache = {};
+static DSLQFrameCmdCache g_dslqEdrasAttackCache = {};
+static DSLQFrameCmdCache g_dslqEdrasMoveCache = {};
+static DSLQFrameCmdCache g_dslqEdrasStopMoveCache = {};
+
+static inline int32_t ds_lq_edras_map_slot(int skillIndex) {
+    return skillIndex == 3 ? kEdrasSkill3SlotType : skillIndex;
+}
+
+static inline uint32_t ds_lq_edras_now_ms(CFAbsoluteTime now) {
+    if (g_dslqEdrasTimeBase <= 0) g_dslqEdrasTimeBase = now;
+    double dt = (now - g_dslqEdrasTimeBase) * 1000.0;
+    if (dt < 0) dt = 0;
+    return (uint32_t)dt;
+}
+
+static inline int16_t ds_lq_edras_dir_to_degree(float dx, float dz) {
+    float deg = atan2f(dz, dx) * (180.0f / (float)M_PI);
+    int32_t ideg = (int32_t)lrintf(deg);
+    while (ideg < 0) ideg += 360;
+    while (ideg >= 360) ideg -= 360;
+    return (int16_t)ideg;
+}
+
+static bool ds_lq_edras_send_directional_skill(uint64_t framework,
+                                               uint32_t playerId,
+                                               int32_t slotType,
+                                               int32_t skillId,
+                                               float dx, float dz) {
+    if (!skillId) return false;
+#pragma pack(push, 1)
+    struct {
+        int16_t degree;
+        uint16_t pad;
+        int32_t slotType;
+        int32_t skillId;
+        uint8_t isTouchUse;
+    } body = {};
+#pragma pack(pop)
+    body.degree = ds_lq_edras_dir_to_degree(dx, dz);
+    body.slotType = slotType;
+    body.skillId = skillId;
+    body.isTouchUse = 1;
+    return ds_lq_enqueue_frame_cmd(
+        framework, playerId,
+        kDSLienQuanMsgUseDirectionalSkillCmdTypeInfoRva,
+        &g_dslqEdrasDirSkillCache, &body, sizeof(body));
+}
+
+static bool ds_lq_edras_send_charge_skill(uint64_t framework,
+                                          uint32_t playerId,
+                                          int32_t slotType,
+                                          uint8_t state,
+                                          float dx, float dz,
+                                          int32_t posX, int32_t posZ) {
+#pragma pack(push, 1)
+    struct {
+        uint8_t skillslot;
+        uint8_t state;
+        int16_t degree;
+        int32_t posX;
+        int32_t posZ;
+    } body = {};
+#pragma pack(pop)
+    body.skillslot = (uint8_t)slotType;
+    body.state = state;
+    body.degree = ds_lq_edras_dir_to_degree(dx, dz);
+    body.posX = posX;
+    body.posZ = posZ;
+    return ds_lq_enqueue_frame_cmd(
+        framework, playerId,
+        kDSLienQuanMsgUseChargeSkillCmdTypeInfoRva,
+        &g_dslqEdrasChargeSkillCache, &body, sizeof(body));
+}
+
+static bool ds_lq_edras_send_attack(uint64_t framework,
+                                    uint32_t playerId,
+                                    bool pressDown,
+                                    uint32_t targetId) {
+#pragma pack(push, 1)
+    struct {
+        int8_t start;
+        uint8_t pad[3];
+        uint32_t objId;
+    } body = {};
+#pragma pack(pop)
+    body.start = pressDown ? 1 : 0;
+    body.objId = targetId;
+    return ds_lq_enqueue_frame_cmd(
+        framework, playerId,
+        kDSLienQuanMsgUseCommonAttackCmdTypeInfoRva,
+        &g_dslqEdrasAttackCache, &body, sizeof(body));
+}
+
+static bool ds_lq_edras_send_move_dir(uint64_t framework,
+                                      uint32_t playerId,
+                                      float dirX, float dirZ,
+                                      int stepIndex) {
+    float angle = atan2f(dirZ, dirX) +
+        ((stepIndex & 1) ? 3.0f : -3.0f) * 0.01745329f;
+#pragma pack(push, 1)
+    struct {
+        int16_t degree;
+        uint8_t nSeq;
+    } body = {};
+#pragma pack(pop)
+    body.degree = ds_lq_edras_dir_to_degree(cosf(angle), sinf(angle));
+    body.nSeq = ++g_dslqEdrasCombo.moveSeq;
+    return ds_lq_enqueue_frame_cmd(
+        framework, playerId,
+        kDSLienQuanMsgMoveDirectionCmdTypeInfoRva,
+        &g_dslqEdrasMoveCache, &body, sizeof(body));
+}
+
+static bool ds_lq_edras_send_stop_move(uint64_t framework,
+                                       uint32_t playerId) {
+    return ds_lq_enqueue_frame_cmd(
+        framework, playerId,
+        kDSLienQuanMsgStopMoveCmdTypeInfoRva,
+        &g_dslqEdrasStopMoveCache, nullptr, 0);
+}
+
+static void ds_lq_auto_edras_reset_runtime(void) {
+    os_unfair_lock_lock(&g_dslqEdrasLock);
+    g_dslqEdrasLocalActive.store(false, std::memory_order_release);
+    g_dslqEdrasFramework = 0;
+    g_dslqEdrasManager = 0;
+    g_dslqEdrasHostActor = 0;
+    g_dslqEdrasHostPlayerId = 0;
+    memset(&g_dslqEdrasLogic, 0, sizeof(g_dslqEdrasLogic));
+    for (int i = 0; i < 4; i++) g_dslqEdrasLogic.cooldownMs[i] = -1;
+    g_dslqEdrasLogic.activeSlot = -1;
+    g_dslqEdrasLogic.lastFinishedSlot = -1;
+    g_dslqEdrasLogic.chargeSlot = -1;
+    g_dslqEdrasLogic.forwardZ = 1000;
+    memset(&g_dslqEdrasCombo, 0, sizeof(g_dslqEdrasCombo));
+    g_dslqEdrasDirSkillCache = {};
+    g_dslqEdrasChargeSkillCache = {};
+    g_dslqEdrasAttackCache = {};
+    g_dslqEdrasMoveCache = {};
+    g_dslqEdrasStopMoveCache = {};
+    os_unfair_lock_unlock(&g_dslqEdrasLock);
+}
+
+static void ds_lq_edras_stop_combo(uint64_t framework, uint32_t playerId,
+                                   bool userSteering) {
+    DSLQEdrasComboState &combo = g_dslqEdrasCombo;
+    if (!combo.isActive) return;
+    combo.isActive = false;
+    if (combo.chargingSkill && framework && playerId) {
+        ds_lq_edras_send_charge_skill(
+            framework, playerId,
+            ds_lq_edras_map_slot(combo.chargingSkill), 1,
+            g_dslqEdrasLogic.forwardX / 1000.0f,
+            g_dslqEdrasLogic.forwardZ / 1000.0f,
+            g_dslqEdrasLogic.posX, g_dslqEdrasLogic.posZ);
+    }
+    if (combo.isMovingFromSwipe && !userSteering && framework && playerId) {
+        ds_lq_edras_send_stop_move(framework, playerId);
+    }
+    if (combo.isHoldingAttackCmd && !combo.userAttackHeldPrev &&
+        framework && playerId) {
+        ds_lq_edras_send_attack(framework, playerId, false, 0);
+    }
+    combo.isMovingFromSwipe = false;
+    combo.chargingSkill = 0;
+    combo.swipeCancelSkill = 0;
+    combo.pendingAttackAfterSkill2 = false;
+    combo.pendingSkill2WaveEval = false;
+    combo.pendingSkill2CutGrade = false;
+    combo.isHoldingAttackCmd = false;
+    combo.keepAttackAfterS2 = false;
+}
+
+static void ds_lq_edras_record_cancel_grade(bool isSuccess) {
+    g_dslqEdrasCancelTrials++;
+    if (isSuccess) g_dslqEdrasCancelWins++;
+    if (g_dslqEdrasSkill2ReleaseMode == 0 &&
+        g_dslqEdrasCancelTrials >= kEdrasSkill2CancelMaxTrials &&
+        !g_dslqEdrasCancelWins) {
+        g_dslqEdrasSkill2ReleaseMode = 1;
+    }
+}
+
+static void ds_lq_edras_scan_bullets(uint64_t manager, uint64_t hostActor,
+                                     uint32_t nowMs) {
+    if (!ds_lq_valid(manager) || !ds_lq_valid(hostActor)) return;
+    uint64_t list = ds_lq_read_ptr(
+        manager + kDSLienQuanGameActorMgrGameActorsOffset);
+    int listCount = 0;
+    uint64_t items = 0;
+    if (!list || !ds_lq_read_list(list, &listCount, &items) ||
+        listCount <= 0 || listCount > 256 || !items) return;
+
+    int scanCount = MIN(listCount, 128);
+    uint8_t slots[128 * kDSLienQuanPoolObjHandleStride] = {};
+    if (!ds_lq_read(items + kDSLienQuanArrayDataOffset, slots,
+                    (size_t)scanCount * kDSLienQuanPoolObjHandleStride)) return;
+
+    for (int i = 0; i < scanCount; i++) {
+        uint64_t actor = 0;
+        memcpy(&actor, slots + (size_t)i * kDSLienQuanPoolObjHandleStride +
+               kDSLienQuanPoolObjHandleObjectOffset, sizeof(actor));
+        if (!ds_lq_valid(actor)) continue;
+        int32_t actorType = 0;
+        if (!ds_lq_read(actor + kDSLienQuanActorRootMetaActorTypeOffset,
+                        &actorType, sizeof(actorType)) || actorType != 4)
+            continue;
+        uint64_t actorCtrl = ds_lq_read_ptr(
+            actor + kDSLienQuanActorRootControlOffset);
+        if (!ds_lq_valid(actorCtrl)) continue;
+        uint64_t owner = ds_lq_read_ptr(
+            actorCtrl + kDSLienQuanBulletWrapperOwnerPtrOffset);
+        if (owner != hostActor) continue;
+        int32_t bulletObjId = 0;
+        if (!ds_lq_read(actor + kDSLienQuanActorRootObjectIdOffset,
+                        &bulletObjId, sizeof(bulletObjId)) ||
+            bulletObjId <= 0) continue;
+
+        int32_t slotType = -1;
+        uint64_t bulletSkill = ds_lq_read_ptr(
+            actorCtrl + kDSLienQuanBulletWrapperSkillOffset);
+        uint64_t ctx = ds_lq_valid(bulletSkill)
+            ? ds_lq_read_ptr(bulletSkill + kDSLienQuanBaseSkillContextOffset)
+            : 0;
+        if (ds_lq_valid(ctx)) {
+            (void)ds_lq_read(ctx + kDSLienQuanSkillContextSlotTypeOffset,
+                             &slotType, sizeof(slotType));
+        }
+
+        bool seen = false;
+        for (int b = 0; b < kEdrasMaxTrackedBullets; b++) {
+            if (g_dslqEdrasLogic.recentBullets[b].bulletId == bulletObjId) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) {
+            int idx = g_dslqEdrasLogic.nextBulletIdx;
+            g_dslqEdrasLogic.recentBullets[idx] = {bulletObjId, slotType, nowMs};
+            g_dslqEdrasLogic.nextBulletIdx =
+                (idx + 1) % kEdrasMaxTrackedBullets;
+        }
+    }
+}
+
+static bool ds_lq_edras_select_target(const DSLQEdrasLogicState &state,
+                                      uint64_t hostActor,
+                                      DSLQEdrasTarget *out) {
+    if (out) *out = {};
+    if (!out || !ds_lq_valid(hostActor)) return false;
+
+    float myPos[3] = {
+        (float)state.posX / 1000.0f,
+        0.0f,
+        (float)state.posZ / 1000.0f,
+    };
+    int32_t targetMode = ds_lq_aim_elsu_target_mode();
+    DSLienQuanVInt3 hostFwd = {state.forwardX, 0, state.forwardZ};
+    float aimRay[2] = {};
+    bool aimRayValid =
+        (targetMode == kDSLQAimElsuTargetModeNearestAim) &&
+        ds_lq_aim_elsu_user_aim_ray(0, hostFwd, aimRay);
+
+    const float maxRangeMeters = (float)kEdrasComboRangeMm / 1000.0f;
+    float bestScore = FLT_MAX;
+    float bestDist = FLT_MAX;
+    DSLQEdrasTarget best = {};
+
+    os_unfair_lock_lock(&g_dslqLiveSourceLock);
+    const DSLQLiveRenderSource &source = g_dslqLiveSource;
+    if (source.ready) {
+        int enemyCount = MIN(MAX(source.enemyCount, 0), kDSLQMaxEnemies);
+        for (int i = 0; i < enemyCount; i++) {
+            int32_t behavior = 0;
+            bool behOK = source.enemies[i].behavior.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].behavior,
+                                       &behavior, sizeof(behavior));
+            if (behOK && (behavior == 1 || behavior == 27)) continue;
+            DSLQLQCrypticInt32 rawHp = {};
+            int32_t hp = 0;
+            if (source.enemies[i].health.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].health,
+                                       &rawHp, sizeof(rawHp))) {
+                hp = ds_lq_cryptic_int32_value(rawHp);
+            }
+            if (hp <= 0) continue;
+            int32_t maxHp = hp;
+            int32_t rawMax = 0;
+            if (source.enemies[i].maxHealth.localFirst &&
+                ds_lq_copy_pinned_span(source.enemies[i].maxHealth,
+                                       &rawMax, sizeof(rawMax)) &&
+                rawMax > 0) {
+                maxHp = rawMax;
+            }
+            DSLQActorMotion m = {};
+            if (!ds_lq_copy_coherent_motion(source.enemies[i].motion, &m) ||
+                !ds_lq_location_valid(&m.location)) continue;
+            float ePos[3] = {};
+            ds_lq_location_with_forward(m.location, m.forward, true, ePos);
+            float dx = ePos[0] - myPos[0];
+            float dz = ePos[2] - myPos[2];
+            float dist = sqrtf(dx * dx + dz * dz);
+            if (dist > maxRangeMeters) continue;
+
+            float score = ds_lq_aim_elsu_target_score(
+                targetMode, dist, hp, maxHp, aimRayValid,
+                aimRay[0], aimRay[1], dx, dz);
+            if (score < bestScore ||
+                (fabsf(score - bestScore) < 1e-4f && dist < bestDist)) {
+                int32_t objId = 0;
+                if (ds_lq_valid(source.enemies[i].actor)) {
+                    (void)ds_lq_read(
+                        source.enemies[i].actor +
+                        kDSLienQuanActorRootObjectIdOffset,
+                        &objId, sizeof(objId));
+                }
+                if (objId > 0) {
+                    bestScore = score;
+                    bestDist = dist;
+                    best = {
+                        objId,
+                        (int32_t)lrintf(ePos[0] * 1000.0f),
+                        (int32_t)lrintf(ePos[2] * 1000.0f),
+                        0,
+                        true
+                    };
+                }
+            }
+        }
+    }
+    os_unfair_lock_unlock(&g_dslqLiveSourceLock);
+
+    if (best.valid) {
+        *out = best;
+        return true;
+    }
+
+    // Fallback to major jungle monsters within combo range.
+    os_unfair_lock_lock(&g_dslqMonsterLock);
+    float bestMonDist = FLT_MAX;
+    for (int i = 0; i < kDSLQMaxMonsters; i++) {
+        const DSLQMonsterFrameState &mon = g_dslqMonsterFrameStates[i];
+        if (!mon.hasHealth || !mon.hasMotion || mon.hp <= 0 ||
+            !ds_lq_valid(mon.actor)) continue;
+        float dx = mon.world[0] - myPos[0];
+        float dz = mon.world[2] - myPos[2];
+        float dist = sqrtf(dx * dx + dz * dz);
+        if (dist > maxRangeMeters) continue;
+        if (dist < bestMonDist) {
+            int32_t objId = 0;
+            if (ds_lq_read(mon.actor + kDSLienQuanActorRootObjectIdOffset,
+                           &objId, sizeof(objId)) && objId > 0) {
+                bestMonDist = dist;
+                best = {
+                    objId,
+                    (int32_t)lrintf(mon.world[0] * 1000.0f),
+                    (int32_t)lrintf(mon.world[2] * 1000.0f),
+                    0,
+                    true
+                };
+            }
+        }
+    }
+    os_unfair_lock_unlock(&g_dslqMonsterLock);
+
+    if (best.valid) {
+        *out = best;
+        return true;
+    }
+    return false;
+}
+
+static void ds_lq_auto_edras_step(void) {
+    if (!g_dslqAutoEdrasEnabled.load(std::memory_order_acquire) ||
+        !g_dslqEdrasLocalActive.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    os_unfair_lock_lock(&g_dslqEdrasLock);
+    uint64_t framework = g_dslqEdrasFramework;
+    uint64_t manager = g_dslqEdrasManager;
+    uint64_t hostActor = g_dslqEdrasHostActor;
+    uint32_t playerId = g_dslqEdrasHostPlayerId;
+    if (!framework || !ds_lq_valid(hostActor) || !playerId) {
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+
+    uint32_t now = ds_lq_edras_now_ms(CFAbsoluteTimeGetCurrent());
+
+    // 1. Read host location, forward, HP, movement, and SkillControl.
+    DSLienQuanVInt3 loc = {};
+    DSLienQuanVInt3 fwd = {};
+    DSLQLQCrypticInt32 rawHp = {};
+    int32_t hp = 0;
+    uint64_t valueComp = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootValueComponentOffset);
+    if (!ds_lq_read(hostActor + kDSLienQuanActorRootLocationOffset,
+                    &loc, sizeof(loc)) ||
+        !ds_lq_read(hostActor + kDSLienQuanActorRootForwardOffset,
+                    &fwd, sizeof(fwd)) ||
+        !ds_lq_valid(valueComp) ||
+        !ds_lq_read(valueComp + kDSLienQuanCrypticHpOffset,
+                    &rawHp, sizeof(rawHp))) {
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+    hp = ds_lq_cryptic_int32_value(rawHp);
+    if (hp <= 0) {
+        ds_lq_edras_stop_combo(framework, playerId, false);
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+
+    int32_t fwdX = 0, fwdZ = 1000;
+    float fwdLen = sqrtf((float)fwd.x * fwd.x + (float)fwd.z * fwd.z);
+    if (fwdLen > 1.0f) {
+        fwdX = (int32_t)lrintf((float)fwd.x * 1000.0f / fwdLen);
+        fwdZ = (int32_t)lrintf((float)fwd.z * 1000.0f / fwdLen);
+    }
+
+    uint64_t skillCtrl = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootSkillControlOffset);
+    if (!ds_lq_valid(skillCtrl)) {
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+
+    int32_t curSlot = -1, curSkillId = 0;
+    uint64_t curUseSkill = ds_lq_read_ptr(
+        skillCtrl + kDSLienQuanLSkillCompCurUseSkillOffset);
+    if (ds_lq_valid(curUseSkill)) {
+        uint64_t curAction = ds_lq_read_ptr(
+            curUseSkill + kDSLienQuanBaseSkillCurActionPtrOffset);
+        if (curAction != 0) {
+            uint64_t ctx = ds_lq_read_ptr(
+                curUseSkill + kDSLienQuanBaseSkillContextOffset);
+            if (ds_lq_valid(ctx)) {
+                (void)ds_lq_read(ctx + kDSLienQuanSkillContextSlotTypeOffset,
+                                 &curSlot, sizeof(curSlot));
+            }
+            (void)ds_lq_read(curUseSkill + kDSLienQuanBaseSkillIdOffset,
+                             &curSkillId, sizeof(curSkillId));
+        }
+    }
+
+    int32_t cd[4] = {-1, -1, -1, -1};
+    int32_t skillIds[4] = {0, 0, 0, 0};
+    bool slotReady[4] = {false, false, false, false};
+    uint64_t slotArray = ds_lq_read_ptr(
+        skillCtrl + kDSLienQuanSkillSlotArrayOffset);
+    uint64_t slotArrayLen = 0;
+    if (ds_lq_valid(slotArray) &&
+        ds_lq_read(slotArray + kDSLienQuanManagedArrayLengthOffset,
+                   &slotArrayLen, sizeof(slotArrayLen)) &&
+        slotArrayLen > 0 && slotArrayLen <= 64) {
+        for (int k = 1; k <= 3; k++) {
+            int32_t st = ds_lq_edras_map_slot(k);
+            if ((uint64_t)st >= slotArrayLen) continue;
+            uint64_t slotObj = ds_lq_read_ptr(
+                slotArray + kDSLienQuanManagedArrayDataOffset +
+                (uint64_t)st * sizeof(uint64_t));
+            if (!ds_lq_valid(slotObj)) continue;
+            DSLQLQCrypticInt32 rawCd = {};
+            if (ds_lq_read(slotObj + kDSLienQuanSkillSlotCooldownOffset,
+                           &rawCd, sizeof(rawCd))) {
+                int32_t val = ds_lq_cryptic_int32_value(rawCd);
+                cd[k] = (val < 0 || val > 600000) ? 0 : val;
+            }
+            uint64_t skillObj = ds_lq_read_ptr(
+                slotObj + kDSLienQuanLogicSkillSlotSkillOffset);
+            if (ds_lq_valid(skillObj)) {
+                (void)ds_lq_read(skillObj + kDSLienQuanLogicSkillIdOffset,
+                                 &skillIds[k], sizeof(skillIds[k]));
+            }
+            slotReady[k] = (skillIds[k] > 0 && cd[k] == 0);
+        }
+    }
+
+    uint8_t chargeActive = 0;
+    int32_t chargeSlot = -1, chargeTime = 0;
+    uint64_t ccAddr = skillCtrl + kDSLienQuanChargeSkillContextOffset;
+    (void)ds_lq_read(ccAddr, &chargeActive, sizeof(chargeActive));
+    (void)ds_lq_read(ccAddr + 0x0C, &chargeTime, sizeof(chargeTime));
+    (void)ds_lq_read(ccAddr + 0x20, &chargeSlot, sizeof(chargeSlot));
+
+    // Read UI attack button hold & player movement steering state.
+    bool userAttackHeld = false;
+    uint64_t battleSys = ds_lq_cbattle_system_instance();
+    uint64_t fightForm = ds_lq_valid(battleSys)
+        ? ds_lq_read_ptr(battleSys + kDSLienQuanCBattleBattleFormOffset) : 0;
+    uint64_t btnMgr = ds_lq_valid(fightForm)
+        ? ds_lq_read_ptr(fightForm + kDSLienQuanFightFormSkillBtnMgrOffset) : 0;
+    if (ds_lq_valid(btnMgr)) {
+        uint8_t atkHeld = 0;
+        if (ds_lq_read(btnMgr + kDSLienQuanBtnMgrHasSendCommonAtkOffset,
+                       &atkHeld, sizeof(atkHeld))) {
+            userAttackHeld = (atkHeld != 0);
+        }
+    }
+    bool execMoving = false;
+    uint64_t movement = ds_lq_read_ptr(
+        hostActor + kDSLienQuanActorRootPlayerMovementOffset);
+    if (ds_lq_valid(movement)) {
+        uint8_t mv = 0;
+        if (ds_lq_read(movement + kDSLienQuanPlayerMovementExecMovingOffset,
+                       &mv, sizeof(mv))) {
+            execMoving = (mv != 0);
+        }
+    }
+
+    // Update logic state transitions (cooldown cuts, active slot transitions).
+    DSLQEdrasLogicState &state = g_dslqEdrasLogic;
+    DSLQEdrasComboState &combo = g_dslqEdrasCombo;
+
+    if (userAttackHeld != combo.userAttackHeldPrev) {
+        if (userAttackHeld) combo.lastHoldAttackAtMs = now;
+        else combo.lastReleaseAttackAtMs = now;
+        combo.userAttackHeldPrev = userAttackHeld;
+    }
+
+    int32_t maxCut = 0;
+    int32_t deltaMs = state.lastTickMs ? (int32_t)(now - state.lastTickMs) : -1;
+    if (deltaMs > 0 && deltaMs < 500) {
+        for (int s = 1; s <= 3; s++) {
+            if (state.cooldownMs[s] > 0 && cd[s] >= 0 &&
+                state.cooldownMs[s] - deltaMs - cd[s] > maxCut) {
+                maxCut = state.cooldownMs[s] - deltaMs - cd[s];
+            }
+        }
+    }
+    if (maxCut >= kEdrasCooldownCutThresholdMs) state.lastCdCutMs = now;
+
+    int32_t cdStarted2 = (state.lastTickMs && state.cooldownMs[2] <= 0 && cd[2] > 0)
+        ? cd[2] : 0;
+
+    if (curSlot != state.activeSlot || curSkillId != state.activeSkillId) {
+        if (state.activeSlot >= 1) {
+            state.lastFinishedSlot = state.activeSlot;
+            state.lastFinishedMs = now;
+        }
+        if (state.activeSlot == 0) state.lastAttackEndMs = now;
+        if (curSlot == 0) state.lastAttackStartMs = now;
+        state.activeSlot = curSlot;
+        state.activeSkillId = curSkillId;
+        state.activeStartMs = now;
+    }
+
+    if (cdStarted2) {
+        state.skill2CdStartMs = now;
+        state.skill2InitialCdMs = cdStarted2;
+        if (cdStarted2 > state.skill2MaxCdMs) state.skill2MaxCdMs = cdStarted2;
+        state.skill2CutSameTick = (maxCut >= kEdrasCooldownCutThresholdMs);
+        state.otherSkillOnCd = (state.cooldownMs[1] > 0 || state.cooldownMs[3] > 0);
+        state.skill2CutGrade = (cdStarted2 <= state.skill2MaxCdMs - kEdrasCooldownCutThresholdMs) ? 1 : 0;
+    } else if (state.skill2CdStartMs && !state.skill2CutGrade) {
+        bool attackHit = state.lastAttackStartMs &&
+            (int32_t)(state.lastAttackStartMs - state.skill2CdStartMs) >= 0 &&
+            now - state.lastAttackStartMs >= 180;
+        if (!attackHit && deltaMs > 0 && deltaMs < 500 &&
+            state.cooldownMs[2] > 0 && cd[2] >= 0 &&
+            state.cooldownMs[2] - deltaMs - cd[2] >= kEdrasCooldownCutThresholdMs) {
+            state.skill2CutGrade = 2;
+        } else if (attackHit || now - state.skill2CdStartMs >= kEdrasSkill2GradeWindowMs) {
+            state.skill2CutGrade = state.skill2CutSameTick ? 3 :
+                (state.otherSkillOnCd ? 4 : 5);
+        }
+    }
+
+    state.isCharging = (chargeActive != 0);
+    if (state.isCharging) {
+        state.chargeSlot = chargeSlot;
+        state.chargeTimeMs = chargeTime;
+    }
+    state.lastTickMs = now;
+    state.posX = loc.x;
+    state.posZ = loc.z;
+    state.forwardX = fwdX;
+    state.forwardZ = fwdZ;
+    memcpy(state.cooldownMs, cd, sizeof(cd));
+    memcpy(state.skillId, skillIds, sizeof(skillIds));
+    memcpy(state.skillReady, slotReady, sizeof(slotReady));
+
+    ds_lq_edras_scan_bullets(manager, hostActor, now);
+
+    // 2. Target selection (shared Aim Target mode + jungle monster fallback).
+    DSLQEdrasTarget bestTarget = {};
+    bool hasBestTarget = ds_lq_edras_select_target(state, hostActor, &bestTarget);
+
+    auto countSkillWaves = [&](int s, uint32_t sinceMs) -> int {
+        int count = 0;
+        int32_t st = ds_lq_edras_map_slot(s);
+        for (int i = 0; i < kEdrasMaxTrackedBullets; i++) {
+            const DSLQEdrasBulletRecord &b = state.recentBullets[i];
+            if (b.bulletId && b.slotType == st &&
+                (int32_t)(b.seenAtMs - sinceMs) >= -30) {
+                count++;
+            }
+        }
+        return count;
+    };
+
+    auto getFirstWaveMs = [&](int s, uint32_t sinceMs) -> uint32_t {
+        uint32_t earliest = 0;
+        int32_t st = ds_lq_edras_map_slot(s);
+        for (int i = 0; i < kEdrasMaxTrackedBullets; i++) {
+            const DSLQEdrasBulletRecord &b = state.recentBullets[i];
+            if (b.bulletId && b.slotType == st &&
+                (int32_t)(b.seenAtMs - sinceMs) >= -30 &&
+                (!earliest || (int32_t)(b.seenAtMs - earliest) < 0)) {
+                earliest = b.seenAtMs;
+            }
+        }
+        return earliest;
+    };
+
+    auto computeDir = [&](const DSLQEdrasTarget &t, float *dxOut, float *dzOut) {
+        float dx = (float)(t.posX - state.posX);
+        float dz = (float)(t.posZ - state.posZ);
+        float dist = sqrtf(dx * dx + dz * dz);
+        if (dist > 300.0f) {
+            *dxOut = dx / dist;
+            *dzOut = dz / dist;
+        } else {
+            *dxOut = (float)state.forwardX / 1000.0f;
+            *dzOut = (float)state.forwardZ / 1000.0f;
+        }
+    };
+
+    auto startSwipeCancel = [&](int s) {
+        const DSLQEdrasTarget &t = hasBestTarget ? bestTarget : combo.lockedTarget;
+        float dirX = 0.0f, dirZ = 1.0f;
+        computeDir(t, &dirX, &dirZ);
+        combo.swipeSideToggle = !combo.swipeSideToggle;
+        float swipeAngle = atan2f(dirZ, dirX) +
+            (combo.swipeSideToggle ? kEdrasSwipeSideAngleRad : -kEdrasSwipeSideAngleRad);
+        combo.swipeDirX = cosf(swipeAngle);
+        combo.swipeDirZ = sinf(swipeAngle);
+        combo.hasSwipedCancel = true;
+        combo.swipeCancelSkill = s;
+        combo.swipeStartMs = now;
+        combo.swipeStepCount = 0;
+        ds_lq_edras_send_move_dir(framework, playerId,
+                                  combo.swipeDirX, combo.swipeDirZ,
+                                  combo.swipeStepCount++);
+        combo.isMovingFromSwipe = true;
+    };
+
+    auto isSkillReady = [&](int s) -> bool {
+        return state.skillReady[s] && state.cooldownMs[s] <= 0 &&
+            (!combo.lastFailMs[s] || now - combo.lastFailMs[s] >= kEdrasSkillFailCooldownMs);
+    };
+
+    auto castSkill = [&](int s, const DSLQEdrasTarget &t) {
+        float dx = 0.0f, dz = 1.0f;
+        computeDir(t, &dx, &dz);
+        if (s == 2) {
+            ds_lq_edras_send_attack(framework, playerId, false, 0);
+            ds_lq_edras_send_charge_skill(
+                framework, playerId, ds_lq_edras_map_slot(2), 0,
+                dx, dz, t.posX, t.posZ);
+            combo.chargingSkill = 2;
+            combo.chargeStartMs = now;
+            return;
+        }
+        if (!ds_lq_edras_send_directional_skill(
+                framework, playerId, ds_lq_edras_map_slot(s),
+                state.skillId[s], dx, dz)) {
+            combo.lastFailMs[s] = now;
+            return;
+        }
+        combo.lastCastSkill = s;
+        combo.lastCastSentMs = now;
+        combo.isWaitingConfirm = true;
+        combo.chainSkill1AfterSkill3 = (s == 3);
+        combo.skill3StartMs = 0;
+        combo.hasSwipedCancel = false;
+        if (s != 3) combo.lastAlternatingSkill = s;
+    };
+
+    // 3. Handle active S2 charge & cancel-release.
+    if (combo.chargingSkill) {
+        int s = combo.chargingSkill;
+        uint32_t heldMs = now - combo.chargeStartMs;
+        int wave2Count = countSkillWaves(2, combo.chargeStartMs);
+        bool useCancelRelease = (s == 2) &&
+            g_dslqEdrasSkill2ReleaseMode == 0 &&
+            state.isCharging &&
+            state.chargeSlot == ds_lq_edras_map_slot(2);
+        bool isReleaseDue = useCancelRelease
+            ? (state.chargeTimeMs >= kEdrasSkill2CancelChargeTick)
+            : (heldMs >= g_dslqEdrasSkill2ReleaseTargetMs);
+        if (!wave2Count && !isReleaseDue && heldMs < kEdrasSkill2ChargeMaxMs) {
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        }
+        combo.chargingSkill = 0;
+        const DSLQEdrasTarget &t = hasBestTarget ? bestTarget : combo.lockedTarget;
+        float dx = 0.0f, dz = 1.0f;
+        computeDir(t, &dx, &dz);
+        bool releaseOk = false;
+        if (useCancelRelease) {
+            releaseOk = ds_lq_edras_send_charge_skill(
+                framework, playerId, ds_lq_edras_map_slot(2), 1,
+                dx, dz, t.posX, t.posZ);
+        } else {
+            releaseOk = ds_lq_edras_send_directional_skill(
+                framework, playerId, ds_lq_edras_map_slot(s),
+                state.skillId[s], dx, dz);
+        }
+        if (s == 2) {
+            combo.pendingAttackAfterSkill2 = true;
+            combo.skill2ReleaseMs = now;
+            combo.skill2ChargeStartMs = combo.chargeStartMs;
+            combo.releasedBeforeWave = !wave2Count;
+            combo.pendingSkill2WaveEval = true;
+            combo.pendingSkill2CutGrade = true;
+            combo.skill2UsedCancelRelease = useCancelRelease;
+            combo.skill2AttackTapCount = 0;
+            if (wave2Count) {
+                uint32_t nextTarget = g_dslqEdrasSkill2ReleaseTargetMs > 10 + kEdrasSkill2ReleaseMinMs
+                    ? g_dslqEdrasSkill2ReleaseTargetMs - 10
+                    : kEdrasSkill2ReleaseMinMs;
+                g_dslqEdrasSkill2ReleaseTargetMs = nextTarget;
+            }
+        }
+        if (!releaseOk) {
+            combo.lastFailMs[s] = now;
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        }
+        combo.lastCastSkill = s;
+        combo.lastCastSentMs = now;
+        combo.isWaitingConfirm = true;
+        combo.chainSkill1AfterSkill3 = (s == 3);
+        combo.skill3StartMs = 0;
+        combo.hasSwipedCancel = false;
+        if (s != 3) combo.lastAlternatingSkill = s;
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+
+    // 4. Check hold-attack trigger and user steering override.
+    bool isHoldFresh = (now - combo.lastHoldAttackAtMs < kEdrasAttackHoldStaleMs) ||
+        (state.lastAttackStartMs && now - state.lastAttackStartMs < kEdrasAttackHoldStaleMs) ||
+        (state.lastAttackEndMs && now - state.lastAttackEndMs < kEdrasAttackHoldStaleMs) ||
+        (state.lastFinishedMs && now - state.lastFinishedMs < kEdrasAttackHoldStaleMs);
+    bool wantsCombo = (userAttackHeld && isHoldFresh) ||
+        (combo.lastReleaseAttackAtMs && now - combo.lastReleaseAttackAtMs < kEdrasAttackLingerMs);
+    bool userSteering = execMoving && !combo.isMovingFromSwipe;
+    if (!wantsCombo || userSteering) {
+        if (combo.isActive) ds_lq_edras_stop_combo(framework, playerId, userSteering);
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+
+    // 5. Resume common attack after S2 release + retap weave.
+    if (combo.isActive && combo.pendingAttackAfterSkill2) {
+        bool isSkill2Done = combo.skill2UsedCancelRelease
+            ? (state.skill2CdStartMs &&
+               (int32_t)(state.skill2CdStartMs - combo.skill2ReleaseMs) >= 0 &&
+               (int32_t)(state.lastTickMs - state.skill2CdStartMs) > 0)
+            : (state.lastFinishedSlot == 2 &&
+               (int32_t)(state.lastFinishedMs - combo.skill2ReleaseMs) >= 0 &&
+               state.activeSlot != 2);
+        if (isSkill2Done || now - combo.skill2ReleaseMs >= kEdrasSkill2ResumeAttackMs) {
+            combo.pendingAttackAfterSkill2 = false;
+            const DSLQEdrasTarget &t = hasBestTarget ? bestTarget : combo.lockedTarget;
+            ds_lq_edras_send_attack(framework, playerId, true, (uint32_t)t.objId);
+            combo.isHoldingAttackCmd = true;
+            if (combo.skill2UsedCancelRelease) {
+                combo.keepAttackAfterS2 = true;
+                combo.keepAttackStartMs = now;
+                combo.skill2AttackTapCount = 1;
+                combo.skill2LastTapMs = now;
+            }
+        }
+    }
+
+    if (combo.isActive && combo.skill2AttackTapCount > 0) {
+        bool hasAttackStarted = state.skill2CdStartMs && state.lastAttackStartMs &&
+            (int32_t)(state.lastAttackStartMs - state.skill2CdStartMs) >= 0;
+        if (hasAttackStarted ||
+            (combo.skill2AttackTapCount >= kEdrasSkill2MaxAttackTaps &&
+             now - combo.skill2LastTapMs >= 2 * kEdrasSkill2RetapIntervalMs)) {
+            combo.skill2AttackTapCount = 0;
+        } else if (combo.skill2AttackTapCount < kEdrasSkill2MaxAttackTaps &&
+                   now - combo.skill2LastTapMs >= kEdrasSkill2RetapIntervalMs &&
+                   (int32_t)(state.lastTickMs - combo.skill2LastTapMs) > 0) {
+            ds_lq_edras_send_attack(framework, playerId, false, 0);
+            ds_lq_edras_send_attack(framework, playerId, true, 0);
+            combo.skill2AttackTapCount++;
+            combo.skill2LastTapMs = now;
+            combo.keepAttackAfterS2 = true;
+            combo.keepAttackStartMs = now;
+        }
+    }
+
+    if (combo.keepAttackAfterS2 &&
+        ((state.lastAttackStartMs && (int32_t)(state.lastAttackStartMs - combo.keepAttackStartMs) > 0) ||
+         now - combo.keepAttackStartMs >= kEdrasKeepAttackHoldMs)) {
+        combo.keepAttackAfterS2 = false;
+    }
+
+    if (combo.pendingSkill2WaveEval &&
+        (!combo.releasedBeforeWave || now - combo.skill2ReleaseMs >= kEdrasSkill2WaveEvalWindowMs)) {
+        combo.pendingSkill2WaveEval = false;
+        if (combo.releasedBeforeWave &&
+            !getFirstWaveMs(2, combo.skill2ChargeStartMs) &&
+            !combo.skill2UsedCancelRelease) {
+            uint32_t nextTarget = g_dslqEdrasSkill2ReleaseTargetMs + 15;
+            g_dslqEdrasSkill2ReleaseTargetMs = nextTarget > kEdrasSkill2ReleaseMaxMs
+                ? kEdrasSkill2ReleaseMaxMs : nextTarget;
+        }
+    }
+
+    if (combo.pendingSkill2CutGrade && state.skill2CutGrade &&
+        (int32_t)(state.skill2CdStartMs - combo.skill2ReleaseMs) >= 0) {
+        combo.pendingSkill2CutGrade = false;
+        if (combo.skill2UsedCancelRelease && state.skill2CutGrade != 5) {
+            ds_lq_edras_record_cancel_grade(
+                state.skill2CutGrade == 1 || state.skill2CutGrade == 2);
+        }
+    } else if (combo.pendingSkill2CutGrade && now - combo.skill2ReleaseMs >= 800) {
+        combo.pendingSkill2CutGrade = false;
+    }
+
+    // 6. Confirm skill execution.
+    if (combo.isActive && combo.isWaitingConfirm) {
+        int s = combo.lastCastSkill;
+        int32_t st = ds_lq_edras_map_slot(s);
+        bool hasSkillRun =
+            (state.activeSlot == st && (int32_t)(state.activeStartMs - combo.lastCastSentMs) >= 0) ||
+            (state.lastFinishedSlot == st && (int32_t)(state.lastFinishedMs - combo.lastCastSentMs) >= 0);
+        if (hasSkillRun || state.cooldownMs[s] > 0) {
+            combo.isWaitingConfirm = false;
+        } else if (now - combo.lastCastSentMs < kEdrasSkillConfirmTimeoutMs) {
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        } else {
+            combo.isWaitingConfirm = false;
+            combo.chainSkill1AfterSkill3 = false;
+            combo.lastFailMs[s] = now;
+            if (s == 2 && combo.skill2UsedCancelRelease) {
+                ds_lq_edras_record_cancel_grade(false);
+                if (state.isCharging && state.chargeSlot == ds_lq_edras_map_slot(2)) {
+                    const DSLQEdrasTarget &t = hasBestTarget ? bestTarget : combo.lockedTarget;
+                    float dx = 0.0f, dz = 1.0f;
+                    computeDir(t, &dx, &dz);
+                    ds_lq_edras_send_directional_skill(
+                        framework, playerId, ds_lq_edras_map_slot(2),
+                        state.skillId[2], dx, dz);
+                }
+            }
+        }
+    }
+
+    // 7. Chain S1 immediately after S3 wave.
+    if (combo.isActive && combo.chainSkill1AfterSkill3) {
+        if (!combo.skill3StartMs) {
+            combo.skill3StartMs =
+                (state.activeSlot == kEdrasSkill3SlotType &&
+                 (int32_t)(state.activeStartMs - combo.lastCastSentMs) >= 0)
+                ? state.activeStartMs
+                : ((state.lastFinishedSlot == kEdrasSkill3SlotType &&
+                    (int32_t)(state.lastFinishedMs - combo.lastCastSentMs) >= 0)
+                   ? state.lastFinishedMs : now);
+        }
+        int wave3Count = countSkillWaves(3, combo.skill3StartMs);
+        if (state.activeSlot == kEdrasSkill3SlotType && !wave3Count &&
+            now - combo.skill3StartMs < kEdrasSkill3WaveWaitMs) {
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        }
+        combo.chainSkill1AfterSkill3 = false;
+        if (isSkillReady(1)) {
+            castSkill(1, hasBestTarget ? bestTarget : combo.lockedTarget);
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        }
+    }
+
+    // 8. Execute active Swipe Cancel (move jitter + stop + attack).
+    if (combo.isActive && combo.swipeCancelSkill) {
+        if (state.activeSlot == ds_lq_edras_map_slot(combo.swipeCancelSkill) &&
+            now - combo.swipeStartMs < kEdrasSwipeCancelMaxMs) {
+            ds_lq_edras_send_move_dir(framework, playerId,
+                                      combo.swipeDirX, combo.swipeDirZ,
+                                      combo.swipeStepCount++);
+            combo.isMovingFromSwipe = true;
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        }
+        if (combo.isMovingFromSwipe && !userSteering) {
+            ds_lq_edras_send_stop_move(framework, playerId);
+        }
+        combo.isMovingFromSwipe = false;
+        const DSLQEdrasTarget &t = hasBestTarget ? bestTarget : combo.lockedTarget;
+        ds_lq_edras_send_attack(framework, playerId, true, (uint32_t)t.objId);
+        combo.isHoldingAttackCmd = true;
+        combo.swipeCancelSkill = 0;
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+
+    // 9. Trigger Swipe Cancel after S1 or S2 wave/cut.
+    if (combo.isActive && !combo.hasSwipedCancel &&
+        (combo.lastCastSkill == 1 || combo.lastCastSkill == 2) &&
+        state.activeSlot == combo.lastCastSkill &&
+        (int32_t)(state.activeStartMs - combo.lastCastSentMs) >= 0) {
+        uint32_t runElapsedMs = now - state.activeStartMs;
+        bool shouldCancel = false;
+        if (combo.lastCastSkill == 2) {
+            shouldCancel = (countSkillWaves(2, state.activeStartMs) >= kEdrasSkill2CutWaveCount) ||
+                (runElapsedMs >= kEdrasSkill2CutFallbackMs);
+        } else {
+            shouldCancel = (state.lastCdCutMs &&
+                (int32_t)(state.lastCdCutMs - state.activeStartMs) >= 0) ||
+                (runElapsedMs >= kEdrasSkill1CutFallbackMs);
+        }
+        if (shouldCancel) {
+            startSwipeCancel(combo.lastCastSkill);
+            os_unfair_lock_unlock(&g_dslqEdrasLock);
+            return;
+        }
+    }
+
+    // 10. Pick next God Form skill in combo rotation.
+    if (state.activeSlot == 1 || state.activeSlot == 2 ||
+        state.activeSlot == 3 || state.activeSlot == kEdrasSkill3SlotType) {
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+    if (!hasBestTarget) {
+        if (combo.isActive) ds_lq_edras_stop_combo(framework, playerId, userSteering);
+        os_unfair_lock_unlock(&g_dslqEdrasLock);
+        return;
+    }
+    if (!combo.isActive) {
+        uint32_t savedHold = combo.lastHoldAttackAtMs;
+        uint32_t savedRel = combo.lastReleaseAttackAtMs;
+        bool savedPrev = combo.userAttackHeldPrev;
+        uint8_t savedSeq = combo.moveSeq;
+        memset(&combo, 0, sizeof(combo));
+        combo.isActive = true;
+        combo.lastHoldAttackAtMs = savedHold;
+        combo.lastReleaseAttackAtMs = savedRel;
+        combo.userAttackHeldPrev = savedPrev;
+        combo.moveSeq = savedSeq;
+    }
+    combo.lockedTarget = bestTarget;
+
+    int nextSkill = 0;
+    if (combo.lastCastSkill == 3 && combo.skill3StartMs &&
+        now - combo.skill3StartMs < kEdrasSkill1AfterSkill3Ms &&
+        isSkillReady(1)) {
+        nextSkill = 1;
+    } else {
+        bool ready1 = isSkillReady(1);
+        bool ready2 = isSkillReady(2);
+        bool ready3 = isSkillReady(3);
+        if (ready3 && combo.lastCastSentMs &&
+            (combo.lastAlternatingSkill == 2 || !ready2)) {
+            nextSkill = 3;
+        } else if (ready1 && ready2) {
+            nextSkill = (combo.lastAlternatingSkill == 1) ? 2 : 1;
+        } else if (ready1) {
+            nextSkill = 1;
+        } else if (ready2) {
+            nextSkill = 2;
+        } else if (ready3) {
+            nextSkill = 3;
+        }
+
+        if (combo.lastCastSentMs) {
+            int32_t lastSlotType = ds_lq_edras_map_slot(combo.lastCastSkill);
+            uint32_t refMs = (state.lastFinishedSlot == lastSlotType &&
+                (int32_t)(state.lastFinishedMs - combo.lastCastSentMs) >= 0)
+                ? state.lastFinishedMs : combo.lastCastSentMs;
+            bool wasSkill2Canceled = (combo.lastCastSkill == 2) &&
+                combo.skill2UsedCancelRelease && state.skill2CdStartMs &&
+                (int32_t)(state.skill2CdStartMs - combo.lastCastSentMs) >= 0;
+            if (wasSkill2Canceled) refMs = state.skill2CdStartMs;
+
+            uint32_t skill2GateMs =
+                (kEdrasEmpoweredAttackHitMs + 20 >
+                 g_dslqEdrasSkill2ReleaseTargetMs + kEdrasSkill2EarlyChargeMs)
+                ? (kEdrasEmpoweredAttackHitMs + 20 - g_dslqEdrasSkill2ReleaseTargetMs)
+                : kEdrasSkill2EarlyChargeMs;
+            uint32_t minAttackElapsedMs =
+                (nextSkill == 2) ? skill2GateMs : kEdrasAttackFallbackDelayMs;
+            bool hasCutHit = wasSkill2Canceled
+                ? (state.lastAttackStartMs &&
+                   (int32_t)(state.lastAttackStartMs - refMs) >= 0 &&
+                   state.lastCdCutMs &&
+                   (int32_t)(state.lastCdCutMs - state.lastAttackStartMs) > 0)
+                : (state.lastCdCutMs &&
+                   (int32_t)(state.lastCdCutMs - refMs) > 0);
+            bool hasAttackFinished = state.lastAttackStartMs &&
+                state.lastAttackEndMs &&
+                (int32_t)(state.lastAttackStartMs - refMs) >= 0 &&
+                (int32_t)(state.lastAttackEndMs - state.lastAttackStartMs) > 0;
+            bool hasAttackElapsed = (state.activeSlot == 0) &&
+                state.lastAttackStartMs &&
+                (int32_t)(state.lastAttackStartMs - refMs) >= 0 &&
+                (now - state.lastAttackStartMs >= minAttackElapsedMs);
+            bool hasWaitExpired = (now - refMs >= kEdrasHitWaitTimeoutMs);
+            if (!hasCutHit && !hasAttackFinished &&
+                !hasAttackElapsed && !hasWaitExpired) {
+                os_unfair_lock_unlock(&g_dslqEdrasLock);
+                return;
+            }
+        }
+    }
+
+    if (nextSkill) {
+        castSkill(nextSkill, bestTarget);
+    }
+    os_unfair_lock_unlock(&g_dslqEdrasLock);
+}
+
+static void ds_lq_auto_edras_ensure_fast_timer(void) {
+    if (g_dslqEdrasFastTimer) return;
+    static dispatch_queue_t edrasQueue = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        edrasQueue = dispatch_queue_create(
+            "com.darklq.autoedras.fast",
+            dispatch_queue_attr_make_with_qos_class(
+                DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+    });
+    dispatch_source_t timer = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_TIMER, 0, 0, edrasQueue);
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0),
+                              8 * NSEC_PER_MSEC, 2 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(timer, ^{
+        ds_lq_auto_edras_step();
+    });
+    dispatch_resume(timer);
+    g_dslqEdrasFastTimer = timer;
+}
+
+static void ds_lq_auto_edras_tick(CFAbsoluteTime now, uint64_t framework,
+                                   uint64_t manager, uint64_t hostActor,
+                                   uint32_t hostPlayerId,
+                                   uint32_t hostConfigId) {
+    (void)now;
+    if (!g_dslqAutoEdrasLoadedDefaults) {
+        g_dslqAutoEdrasLoadedDefaults = true;
+        bool enabled = [NSUserDefaults.standardUserDefaults
+            boolForKey:kDSHostedAutoEdrasEnabledKey];
+        g_dslqAutoEdrasEnabled.store(enabled, std::memory_order_release);
+    }
+    bool isEdras = g_dslqAutoEdrasEnabled.load(std::memory_order_acquire) &&
+        hostConfigId == kDSLienQuanHeroIdEdras &&
+        framework && ds_lq_valid(hostActor) && hostPlayerId;
+    if (!isEdras) {
+        if (g_dslqEdrasLocalActive.load(std::memory_order_acquire)) {
+            ds_lq_auto_edras_reset_runtime();
+        }
+        return;
+    }
+    ds_lq_auto_edras_ensure_fast_timer();
+    os_unfair_lock_lock(&g_dslqEdrasLock);
+    g_dslqEdrasFramework = framework;
+    g_dslqEdrasManager = manager;
+    g_dslqEdrasHostActor = hostActor;
+    g_dslqEdrasHostPlayerId = hostPlayerId;
+    g_dslqEdrasLocalActive.store(true, std::memory_order_release);
+    os_unfair_lock_unlock(&g_dslqEdrasLock);
 }
 
 static void ds_lq_auto_smite_tick(CFAbsoluteTime now, uint64_t framework,
@@ -7095,6 +8570,8 @@ static void ds_lq_tick(void) {
     ds_lq_auto_execute_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
     ds_lq_auto_arctic_orb_tick(now, autoSmiteFramework, hostActor, hostPlayerId);
     ds_lq_aim_elsu_tick(now, hostActor);
+    ds_lq_auto_edras_tick(now, autoSmiteFramework, manager, hostActor,
+                          hostPlayerId, hostConfigId);
 }
 
 static uint64_t ds_lq_static_fields_from_typeinfo(uint64_t typeInfoRva) {
