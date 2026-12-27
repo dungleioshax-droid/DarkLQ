@@ -147,6 +147,8 @@ static const uint64_t kDSLienQuanMsgUseChargeSkillCmdTypeInfoRva = 0x0D0C3880ULL
 static const uint64_t kDSLienQuanMsgUseCommonAttackCmdTypeInfoRva = 0x0D0C3890ULL;
 static const uint64_t kDSLienQuanMsgMoveDirectionCmdTypeInfoRva = 0x0D0C33C8ULL;
 static const uint64_t kDSLienQuanMsgStopMoveCmdTypeInfoRva = 0x0D0C37E8ULL;
+static const uint64_t kDSLienQuanBattleLogicObjPoolOffset = 0xB0ULL;
+static const uint64_t kDSLienQuanLObjectPoolRepositoriesOffset = 0x18ULL;
 // NucleusDrive.Share.MsgRequestUseSkillTarget_TypeInfo and the
 // ClassObjPool<MsgRequestUseSkillTarget>.Get() MethodInfo for that type.
 static const uint64_t kDSLienQuanMsgUseSkillTargetTypeInfoRva = 0x0D0C3638ULL;
@@ -3915,6 +3917,59 @@ static uint64_t ds_lq_find_message_pool(uint64_t targetClass,
     return 0;
 }
 
+static uint64_t ds_lq_find_logic_message_pool(uint64_t targetClass,
+                                              int32_t *classIdOut) {
+    if (classIdOut) *classIdOut = 0;
+    if (!targetClass) return 0;
+    uint64_t pool = ds_lq_find_message_pool(targetClass, classIdOut, false);
+    if (pool || (classIdOut && *classIdOut > 0)) return pool;
+
+    uint64_t battle = ds_lq_battle_logic_instance();
+    uint64_t lpool = ds_lq_valid(battle)
+        ? ds_lq_read_ptr(battle + kDSLienQuanBattleLogicObjPoolOffset) : 0;
+    uint64_t listView = ds_lq_valid(lpool)
+        ? ds_lq_read_ptr(lpool + kDSLienQuanLObjectPoolRepositoriesOffset) : 0;
+    uint64_t wrappers = ds_lq_valid(listView)
+        ? ds_lq_read_ptr(listView + kDSLienQuanListViewContextOffset) : 0;
+    DSLQManagedListState wrapperList = {};
+    if (!ds_lq_read_managed_list(wrappers, &wrapperList) ||
+        wrapperList.size <= 0 || wrapperList.size > 4096) return 0;
+
+    int32_t registeredClassIdOnly = 0;
+    for (int32_t i = 0; i < wrapperList.size; i++) {
+        uint64_t wrapper = ds_lq_read_ptr(
+            wrapperList.items + kDSLienQuanManagedArrayDataOffset +
+            (uint64_t)i * sizeof(uint64_t));
+        if (!wrapper) continue;
+        int32_t wrapperClassId = 0;
+        if (!ds_lq_read(wrapper + 0x08, &wrapperClassId,
+                        sizeof(wrapperClassId)) || wrapperClassId <= 0)
+            continue;
+        uint64_t candPool = ds_lq_read_ptr(wrapper + 0x18);
+        if (!candPool) {
+            if (!registeredClassIdOnly) {
+                uint64_t poolType = ds_lq_read_ptr(wrapper + 0x10);
+                uint64_t typeImpl = poolType
+                    ? ds_lq_read_ptr(poolType + 0x08) : 0;
+                if (typeImpl == targetClass + 0x20ULL ||
+                    typeImpl == targetClass + 0x30ULL) {
+                    registeredClassIdOnly = wrapperClassId;
+                }
+            }
+            continue;
+        }
+        if (ds_lq_pool_element_class(candPool) == targetClass ||
+            ds_lq_smite_pool_has_message(candPool, targetClass)) {
+            if (classIdOut) *classIdOut = wrapperClassId;
+            return candPool;
+        }
+    }
+    if (registeredClassIdOnly && classIdOut) {
+        *classIdOut = registeredClassIdOnly;
+    }
+    return 0;
+}
+
 static uint64_t ds_lq_find_smite_message_pool(uint64_t targetClass,
                                                int32_t *classIdOut) {
     return ds_lq_find_message_pool(targetClass, classIdOut, true);
@@ -4270,6 +4325,7 @@ typedef struct {
     uint64_t targetClass;
     uint64_t pool;
     int32_t classId;
+    char errTag[8];
 } DSLQFrameCmdCache;
 
 static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
@@ -4280,8 +4336,12 @@ static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
                                     size_t cmdBodySize) {
     if (!framework || !playerId || !typeInfoRva || !cache) return false;
     if (cmdBodySize > 0x20) return false;
+    snprintf(cache->errTag, sizeof(cache->errTag), "ok");
     uint64_t targetClass = ds_lq_read_ptr(ds_lq_addr(typeInfoRva));
-    if (!targetClass) return false;
+    if (!targetClass) {
+        snprintf(cache->errTag, sizeof(cache->errTag), "tc0");
+        return false;
+    }
 
     uint64_t hostLogic = ds_lq_read_ptr(
         framework + kDSLienQuanKyriosHostLogicOffset);
@@ -4290,6 +4350,7 @@ static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
         !ds_lq_read(hostLogic + kDSLienQuanHostPlayerIdOffset,
                     &livePlayerId, sizeof(livePlayerId)) ||
         livePlayerId != playerId) {
+        snprintf(cache->errTag, sizeof(cache->errTag), "pid");
         return false;
     }
 
@@ -4311,13 +4372,14 @@ static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
         uint64_t candidatePool = cache->pool;
         int32_t candidateClassId = cache->classId;
         if (!candidatePool) {
-            candidatePool = ds_lq_find_message_pool(
-                targetClass, &candidateClassId, false);
+            candidatePool = ds_lq_find_logic_message_pool(
+                targetClass, &candidateClassId);
             if (!candidatePool) {
                 if (candidateClassId > 0) {
                     cache->classId = candidateClassId;
                     break;
                 }
+                snprintf(cache->errTag, sizeof(cache->errTag), "p0");
                 return false;
             }
         }
@@ -4347,14 +4409,22 @@ static bool ds_lq_enqueue_frame_cmd(uint64_t framework,
     }
 
     int32_t targetClassId = cache->classId;
-    if (!targetPool && targetClassId <= 0) return false;
+    if (!targetPool && targetClassId <= 0) {
+        snprintf(cache->errTag, sizeof(cache->errTag), "c0");
+        return false;
+    }
 
     uint64_t oldMessageClass = targetClass;
     if (!message) {
-        if (cmdBodySize == 0) return false;
-        DSLQSmiteMessageDonor donor = {};
-        if (!ds_lq_find_smite_message_donor(targetClass, targetPool, &donor))
+        if (cmdBodySize == 0) {
+            snprintf(cache->errTag, sizeof(cache->errTag), "b0");
             return false;
+        }
+        DSLQSmiteMessageDonor donor = {};
+        if (!ds_lq_find_smite_message_donor(targetClass, targetPool, &donor)) {
+            snprintf(cache->errTag, sizeof(cache->errTag), "d0");
+            return false;
+        }
         sourcePool = donor.pool;
         sourceList = ds_lq_read_ptr(sourcePool + 0x08);
         if (!ds_lq_read_managed_list(sourceList, &sourceState) ||
@@ -5656,8 +5726,8 @@ static bool ds_lq_edras_send_directional_skill(uint64_t framework,
         kDSLienQuanMsgUseDirectionalSkillCmdTypeInfoRva,
         &g_dslqEdrasDirSkillCache, &body, sizeof(body));
     snprintf(g_dslqEdrasLastSendBuf, sizeof(g_dslqEdrasLastSendBuf),
-             "dir%d:%s(c%d)", slotType, ok ? "ok" : "no",
-             g_dslqEdrasDirSkillCache.classId);
+             "dir%d:%s(%s,c%d)", slotType, ok ? "ok" : "no",
+             g_dslqEdrasDirSkillCache.errTag, g_dslqEdrasDirSkillCache.classId);
     return ok;
 }
 
@@ -5686,8 +5756,8 @@ static bool ds_lq_edras_send_charge_skill(uint64_t framework,
         kDSLienQuanMsgUseChargeSkillCmdTypeInfoRva,
         &g_dslqEdrasChargeSkillCache, &body, sizeof(body));
     snprintf(g_dslqEdrasLastSendBuf, sizeof(g_dslqEdrasLastSendBuf),
-             "chg%d.%u:%s(c%d)", slotType, state, ok ? "ok" : "no",
-             g_dslqEdrasChargeSkillCache.classId);
+             "chg%d.%u:%s(%s,c%d)", slotType, state, ok ? "ok" : "no",
+             g_dslqEdrasChargeSkillCache.errTag, g_dslqEdrasChargeSkillCache.classId);
     return ok;
 }
 
@@ -6307,12 +6377,13 @@ static void ds_lq_auto_edras_step(void) {
         computeDir(t, &dx, &dz);
         if (s == 2) {
             ds_lq_edras_send_attack(framework, playerId, false, 0);
-            ds_lq_edras_send_charge_skill(
-                framework, playerId, ds_lq_edras_map_slot(2), 0,
-                dx, dz, t.posX, t.posZ);
-            combo.chargingSkill = 2;
-            combo.chargeStartMs = now;
-            return;
+            if (ds_lq_edras_send_charge_skill(
+                    framework, playerId, mapSkillSlot(2), 0,
+                    dx, dz, t.posX, t.posZ)) {
+                combo.chargingSkill = 2;
+                combo.chargeStartMs = now;
+                return;
+            }
         }
         if (!ds_lq_edras_send_directional_skill(
                 framework, playerId, mapSkillSlot(s),
