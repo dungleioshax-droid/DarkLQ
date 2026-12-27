@@ -105,6 +105,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) MenuToggleButton *btnAutoSmite;
 @property (nonatomic, strong) MenuToggleButton *btnBossOnly;
 @property (nonatomic, strong) MenuToggleButton *btnAutoExecute;
+@property (nonatomic, strong) MenuToggleButton *btnStreamerMode;
 @property (nonatomic, strong) MenuToggleButton *btnCamZoom;
 @property (nonatomic, strong) MenuToggleButton *btnResetAll;
 @property (nonatomic, strong) MenuSliderRow *sliderCamZoom;
@@ -154,6 +155,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     BOOL autoSmite = [defaults boolForKey:kDSHostedAutoSmiteEnabledKey];
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL autoExecute = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
+    BOOL streamerMode = [defaults boolForKey:kDSHostedStreamerModeEnabledKey];
     BOOL aimElsu = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
     BOOL aimPredict = [defaults boolForKey:kDSHostedAimElsuPredictEnabledKey];
     BOOL aimRangeLine = [defaults boolForKey:kDSHostedAimElsuRangeLineEnabledKey];
@@ -176,6 +178,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_set(autoSmite);
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_auto_execute_set(autoExecute);
+    ds_lq_streamer_mode_set(streamerMode);
     ds_lq_aim_elsu_set(aimElsu);
     ds_lq_aim_elsu_predict_set(aimPredict);
     ds_lq_aim_elsu_range_line_set(aimRangeLine);
@@ -639,7 +642,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     // Tab 2: MISC
     self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
     self.btnBossOnly.frame = CGRectMake(x1, 26, colW, btnH);
-    self.btnAutoExecute.frame = CGRectMake(x0, 62, fullW, btnH);
+    self.btnAutoExecute.frame = CGRectMake(x0, 62, colW, btnH);
+    self.btnStreamerMode.frame = CGRectMake(x1, 62, colW, btnH);
     self.btnCamZoom.frame = CGRectMake(x0, 124, colW, btnH);
     self.btnResetAll.frame = CGRectMake(x1, 124, colW, btnH);
     self.sliderCamZoom.frame = CGRectMake(x0, 162, fullW, 28);
@@ -1042,11 +1046,18 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_lq_auto_smite_objectives_only_set(isOn);
     };
 
-    self.btnAutoExecute = [self btn:@"AUTO BỘC PHÁ" frame:CGRectMake(x0, 62, fullW, btnH) inView:pageMisc italic:NO];
+    self.btnAutoExecute = [self btn:@"AUTO BỘC PHÁ" frame:CGRectMake(x0, 62, colW, btnH) inView:pageMisc italic:NO];
     self.btnAutoExecute.on = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
     self.btnAutoExecute.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAutoExecuteEnabledKey];
         ds_lq_auto_execute_set(isOn);
+    };
+
+    self.btnStreamerMode = [self btn:@"ẨN QUAY MÀN HÌNH" frame:CGRectMake(x1, 62, colW, btnH) inView:pageMisc italic:NO];
+    self.btnStreamerMode.on = [defaults boolForKey:kDSHostedStreamerModeEnabledKey];
+    self.btnStreamerMode.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedStreamerModeEnabledKey];
+        ds_lq_streamer_mode_set(isOn);
     };
 
     self.headerCamera = [self addSectionHeader:@"CAMERA & HỆ THỐNG" atY:102.0 inView:pageMisc];
@@ -1209,6 +1220,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAutoSmite setTitle:@"AUTO TRỪNG TRỊ" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO BỘC PHÁ" forState:UIControlStateNormal];
+        [self.btnStreamerMode setTitle:@"ẨN QUAY MÀN HÌNH" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
         [self.btnAimPredict setTitle:@"AIM DỰ ĐOÁN" forState:UIControlStateNormal];
@@ -1243,6 +1255,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAutoSmite setTitle:@"AUTO SMITE" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO EXECUTE" forState:UIControlStateNormal];
+        [self.btnStreamerMode setTitle:@"STREAMER MODE" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
         [self.btnAimPredict setTitle:@"AIM PREDICT" forState:UIControlStateNormal];
@@ -1274,6 +1287,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setBool:NO forKey:kDSHostedAutoSmiteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedAutoExecuteEnabledKey];
+    [defaults setBool:NO forKey:kDSHostedStreamerModeEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAimElsuEnabledKey];
     [defaults setBool:YES forKey:kDSHostedAimElsuPredictEnabledKey];
     [defaults setBool:YES forKey:kDSHostedAimElsuRangeLineEnabledKey];
@@ -1293,6 +1307,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAutoSmite.on = NO;
     self.btnBossOnly.on = NO;
     self.btnAutoExecute.on = NO;
+    self.btnStreamerMode.on = NO;
     self.btnCamZoom.on = NO;
     self.btnAimElsu.on = NO;
     self.btnAimPredict.on = YES;
@@ -1317,6 +1332,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_set(false);
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_auto_execute_set(false);
+    ds_lq_streamer_mode_set(false);
     ds_lq_aim_elsu_set(false);
     ds_lq_aim_elsu_predict_set(true);
     ds_lq_aim_elsu_range_line_set(true);

@@ -814,6 +814,10 @@ static NSString * const kDSHostedAutoSmiteEnabledKey = @"lq_auto_smite_enabled";
 static NSString * const kDSHostedAutoSmiteObjectivesOnlyKey =
     @"lq_auto_smite_objectives_only";
 static NSString * const kDSHostedAutoExecuteEnabledKey = @"lq_auto_execute_enabled";
+static NSString * const kDSHostedStreamerModeEnabledKey = @"lq_streamer_mode_enabled";
+static std::atomic<bool> g_hostedStreamerModeEnabled(false);
+static void ds_lq_streamer_mode_set(bool enabled);
+static void ds_hosted_streamer_mode_apply_on_main(void);
 static NSString * const kDSHostedAimElsuEnabledKey = @"lq_aim_elsu_enabled";
 static NSString * const kDSHostedAimElsuPredictEnabledKey =
     @"lq_aim_elsu_predict_enabled";
@@ -973,6 +977,51 @@ static CGRect ds_hosted_menu_frame(void) {
 }
 
 static void ds_hosted_menu_set_expanded(BOOL expanded);
+
+static void ds_hosted_apply_layer_capture_hide(CALayer *layer, BOOL hide) {
+    if (!layer) return;
+    static SEL setMaskSel = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        setMaskSel = NSSelectorFromString(@"setDisableUpdateMask:");
+    });
+    if (setMaskSel && [layer respondsToSelector:setMaskSel]) {
+        // Bit 1 (0x02) + Bit 4 (0x10) = 0x12: exclude layer subtree from
+        // screen recording, screenshots, ReplayKit, and AirPlay while keeping
+        // it fully visible on the local display.
+        uint32_t mask = hide ? ((1u << 1) | (1u << 4)) : 0u;
+        ((void (*)(id, SEL, uint32_t))objc_msgSend)(layer, setMaskSel, mask);
+    }
+}
+
+static void ds_hosted_streamer_mode_apply_on_main(void) {
+    BOOL hide = g_hostedStreamerModeEnabled.load(std::memory_order_acquire) ? YES : NO;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (g_hostedWindow) {
+        ds_hosted_apply_layer_capture_hide(g_hostedWindow.layer, hide);
+        ds_hosted_apply_layer_capture_hide(g_hostedWindow.rootViewController.view.layer, hide);
+    }
+    if (g_hostedESPView) {
+        ds_hosted_apply_layer_capture_hide(g_hostedESPView.layer, hide);
+    }
+    if (g_hostedMenuWindow) {
+        ds_hosted_apply_layer_capture_hide(g_hostedMenuWindow.layer, hide);
+        ds_hosted_apply_layer_capture_hide(g_hostedMenuWindow.rootViewController.view.layer, hide);
+    }
+    [CATransaction commit];
+}
+
+static void ds_lq_streamer_mode_set(bool enabled) {
+    g_hostedStreamerModeEnabled.store(enabled, std::memory_order_release);
+    if (NSThread.isMainThread) {
+        ds_hosted_streamer_mode_apply_on_main();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ds_hosted_streamer_mode_apply_on_main();
+        });
+    }
+}
 
 @implementation DSESPMenuWindow
 + (BOOL)_isSystemWindow { return YES; }
@@ -1178,6 +1227,7 @@ static unsigned ds_hosted_menu_setup_on_main(void) {
     g_hostedMenuWindow = window;
     g_hostedMenuViewController = rootVC;
     g_hostedMenuContextId = contextId;
+    ds_hosted_streamer_mode_apply_on_main();
     ds_hosted_menu_set_expanded(g_hostedMenuExpanded);
     return contextId;
 }
@@ -3255,6 +3305,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
     if (g_hostedLayer) {
         // Paused earlier: window/context/layers survived — just relink frames.
         g_hostedWindow.hidden = NO;
+        ds_hosted_streamer_mode_apply_on_main();
         g_hostedLayerReady.store(true, std::memory_order_release);
         ds_hosted_overlay_start_display_link();
         return g_hostedContextId;
@@ -3315,6 +3366,7 @@ static unsigned ds_hosted_overlay_setup_on_main(void) {
     g_hostedESPView = espView;
     g_hostedLayer = espView.layer;
     g_hostedLayer.contents = nil;
+    ds_hosted_streamer_mode_apply_on_main();
 
     // AOV-only pool: five persistent hero icons and live-HP text layers.
     {
