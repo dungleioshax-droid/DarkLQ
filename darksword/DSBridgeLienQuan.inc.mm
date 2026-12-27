@@ -138,6 +138,8 @@ static const uint64_t kDSLienQuanCBattleBattleFormOffset = 0x10ULL;
 static const uint64_t kDSLienQuanFightFormSkillBtnMgrOffset = 0x08ULL;
 static const uint64_t kDSLienQuanBtnMgrIsChargingOffset = 0x96ULL;
 static const uint64_t kDSLienQuanBtnMgrChargingSlotOffset = 0x98ULL;
+static const uint64_t kDSLienQuanSkillSlotLevelOffset = 0x4CULL;
+static const uint64_t kDSLienQuanBtnMgrButtonDownTimeOffset = 0xF4ULL;
 static const uint64_t kDSLienQuanBtnMgrHasSendCommonAtkOffset = 0xFCULL;
 static const uint64_t kDSLienQuanPlayerMovementExecMovingOffset = 0x92ULL;
 static const uint64_t kDSLienQuanMsgUseDirectionalSkillCmdTypeInfoRva = 0x0D0C38A0ULL;
@@ -5522,6 +5524,7 @@ typedef struct {
     int32_t cooldownMs[4];
     int32_t skillId[4];
     bool skillReady[4];
+    int32_t skill3SlotType;
     bool isCharging;
     int32_t chargeSlot;
     int32_t chargeTimeMs;
@@ -6040,6 +6043,7 @@ static void ds_lq_auto_edras_step(void) {
     int32_t cd[4] = {-1, -1, -1, -1};
     int32_t skillIds[4] = {0, 0, 0, 0};
     bool slotReady[4] = {false, false, false, false};
+    int32_t resolvedSkill3Slot = kEdrasSkill3SlotType;
     uint64_t slotArray = ds_lq_read_ptr(
         skillCtrl + kDSLienQuanSkillSlotArrayOffset);
     uint64_t slotArrayLen = 0;
@@ -6049,11 +6053,21 @@ static void ds_lq_auto_edras_step(void) {
         slotArrayLen > 0 && slotArrayLen <= 64) {
         for (int k = 1; k <= 3; k++) {
             int32_t st = ds_lq_edras_map_slot(k);
-            if ((uint64_t)st >= slotArrayLen) continue;
-            uint64_t slotObj = ds_lq_read_ptr(
-                slotArray + kDSLienQuanManagedArrayDataOffset +
-                (uint64_t)st * sizeof(uint64_t));
+            uint64_t slotObj = ((uint64_t)st < slotArrayLen)
+                ? ds_lq_read_ptr(slotArray + kDSLienQuanManagedArrayDataOffset +
+                                 (uint64_t)st * sizeof(uint64_t))
+                : 0;
+            if (k == 3 && !ds_lq_valid(slotObj) && 3ULL < slotArrayLen) {
+                st = 3;
+                slotObj = ds_lq_read_ptr(
+                    slotArray + kDSLienQuanManagedArrayDataOffset +
+                    3ULL * sizeof(uint64_t));
+            }
+            if (k == 3) resolvedSkill3Slot = st;
             if (!ds_lq_valid(slotObj)) continue;
+            int32_t skillLvl = 0;
+            (void)ds_lq_read(slotObj + kDSLienQuanSkillSlotLevelOffset,
+                             &skillLvl, sizeof(skillLvl));
             DSLQLQCrypticInt32 rawCd = {};
             if (ds_lq_read(slotObj + kDSLienQuanSkillSlotCooldownOffset,
                            &rawCd, sizeof(rawCd))) {
@@ -6066,7 +6080,7 @@ static void ds_lq_auto_edras_step(void) {
                 (void)ds_lq_read(skillObj + kDSLienQuanLogicSkillIdOffset,
                                  &skillIds[k], sizeof(skillIds[k]));
             }
-            slotReady[k] = (skillIds[k] > 0 && cd[k] == 0);
+            slotReady[k] = (skillLvl > 0 && skillIds[k] > 0 && cd[k] == 0);
         }
     }
 
@@ -6086,10 +6100,18 @@ static void ds_lq_auto_edras_step(void) {
         ? ds_lq_read_ptr(fightForm + kDSLienQuanFightFormSkillBtnMgrOffset) : 0;
     if (ds_lq_valid(btnMgr)) {
         uint8_t atkHeld = 0;
+        float btnDownTime = 0.0f;
         if (ds_lq_read(btnMgr + kDSLienQuanBtnMgrHasSendCommonAtkOffset,
-                       &atkHeld, sizeof(atkHeld))) {
-            userAttackHeld = (atkHeld != 0);
+                       &atkHeld, sizeof(atkHeld)) && atkHeld != 0) {
+            userAttackHeld = true;
+        } else if (ds_lq_read(btnMgr + kDSLienQuanBtnMgrButtonDownTimeOffset,
+                              &btnDownTime, sizeof(btnDownTime)) &&
+                   isfinite(btnDownTime) && btnDownTime > 0.0f) {
+            userAttackHeld = true;
         }
+    }
+    if (!userAttackHeld && curSlot == 0 && !g_dslqEdrasCombo.isActive) {
+        userAttackHeld = true;
     }
     bool execMoving = false;
     uint64_t movement = ds_lq_read_ptr(
@@ -6173,6 +6195,7 @@ static void ds_lq_auto_edras_step(void) {
     memcpy(state.cooldownMs, cd, sizeof(cd));
     memcpy(state.skillId, skillIds, sizeof(skillIds));
     memcpy(state.skillReady, slotReady, sizeof(slotReady));
+    state.skill3SlotType = resolvedSkill3Slot;
 
     ds_lq_edras_scan_bullets(manager, hostActor, now);
 
@@ -6180,9 +6203,13 @@ static void ds_lq_auto_edras_step(void) {
     DSLQEdrasTarget bestTarget = {};
     bool hasBestTarget = ds_lq_edras_select_target(state, hostActor, &bestTarget);
 
+    auto mapSkillSlot = [&](int s) -> int32_t {
+        return (s == 3) ? (state.skill3SlotType ? state.skill3SlotType : kEdrasSkill3SlotType) : s;
+    };
+
     auto countSkillWaves = [&](int s, uint32_t sinceMs) -> int {
         int count = 0;
-        int32_t st = ds_lq_edras_map_slot(s);
+        int32_t st = mapSkillSlot(s);
         for (int i = 0; i < kEdrasMaxTrackedBullets; i++) {
             const DSLQEdrasBulletRecord &b = state.recentBullets[i];
             if (b.bulletId && b.slotType == st &&
@@ -6195,7 +6222,7 @@ static void ds_lq_auto_edras_step(void) {
 
     auto getFirstWaveMs = [&](int s, uint32_t sinceMs) -> uint32_t {
         uint32_t earliest = 0;
-        int32_t st = ds_lq_edras_map_slot(s);
+        int32_t st = mapSkillSlot(s);
         for (int i = 0; i < kEdrasMaxTrackedBullets; i++) {
             const DSLQEdrasBulletRecord &b = state.recentBullets[i];
             if (b.bulletId && b.slotType == st &&
@@ -6257,7 +6284,7 @@ static void ds_lq_auto_edras_step(void) {
             return;
         }
         if (!ds_lq_edras_send_directional_skill(
-                framework, playerId, ds_lq_edras_map_slot(s),
+                framework, playerId, mapSkillSlot(s),
                 state.skillId[s], dx, dz)) {
             combo.lastFailMs[s] = now;
             return;
@@ -6421,7 +6448,7 @@ static void ds_lq_auto_edras_step(void) {
     // 6. Confirm skill execution.
     if (combo.isActive && combo.isWaitingConfirm) {
         int s = combo.lastCastSkill;
-        int32_t st = ds_lq_edras_map_slot(s);
+        int32_t st = mapSkillSlot(s);
         bool hasSkillRun =
             (state.activeSlot == st && (int32_t)(state.activeStartMs - combo.lastCastSentMs) >= 0) ||
             (state.lastFinishedSlot == st && (int32_t)(state.lastFinishedMs - combo.lastCastSentMs) >= 0);
