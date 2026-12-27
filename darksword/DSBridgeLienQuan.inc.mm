@@ -4697,7 +4697,8 @@ static uint32_t g_dslqAimElsuCachedHeroId = 0;
 static uint64_t g_dslqAimElsuCachedIndicator2 = 0;
 static CFAbsoluteTime g_dslqAimElsuNextIndicatorLookup = 0;
 
-static uint64_t ds_lq_find_host_skill2_indicator(uint64_t hostActor) {
+static uint64_t ds_lq_find_host_skill_indicator(uint64_t hostActor,
+                                                int32_t targetSlotType) {
     uint64_t hostLinker = ds_lq_find_host_actor_linker(hostActor);
     if (!ds_lq_valid(hostLinker)) return 0;
     uint64_t visualSkillControl = ds_lq_read_ptr(
@@ -4722,13 +4723,17 @@ static uint64_t ds_lq_find_host_skill2_indicator(uint64_t hostActor) {
         if (!ds_lq_valid(slot) || (slot & 0x7ULL)) continue;
         int32_t st = -1;
         if (ds_lq_read(slot + kDSLienQuanVisualSkillSlotTypeOffset,
-                       &st, sizeof(st)) && st == 2) {
+                       &st, sizeof(st)) && st == targetSlotType) {
             uint64_t indicator = ds_lq_read_ptr(
                 slot + kDSLienQuanVisualSkillSlotIndicatorOffset);
             if (ds_lq_valid(indicator)) return indicator;
         }
     }
     return 0;
+}
+
+static uint64_t ds_lq_find_host_skill2_indicator(uint64_t hostActor) {
+    return ds_lq_find_host_skill_indicator(hostActor, 2);
 }
 
 // Quadratic intercept prediction for Elsu S2 (no-hook) with cast-delay lead.
@@ -5843,10 +5848,9 @@ static bool ds_lq_edras_send_directional_skill(uint64_t framework,
         &g_dslqEdrasDirSkillCache, &body, sizeof(body));
     if (!ok && targetObjId > 0) {
         // Fallback via proven MsgRequestUseSkillTarget + SkillControlIndicator.
-        uint64_t indicator = 0;
-        float dummyRange = 0.0f;
-        if (ds_lq_find_visual_skill_slot(hostActor, slotType, &indicator, &dummyRange) &&
-            ds_lq_valid(indicator) && g_dslqVmMap) {
+        uint64_t indicator = ds_lq_find_host_skill_indicator(
+            hostActor, slotType);
+        if (ds_lq_valid(indicator) && g_dslqVmMap) {
             float dirVec[3] = {dx, 0.0f, dz};
             float posVec[3] = {(float)posX / 1000.0f, 0.0f, (float)posZ / 1000.0f};
             (void)ds_debug_write_bytes(
