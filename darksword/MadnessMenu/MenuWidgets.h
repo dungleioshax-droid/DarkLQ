@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, MenuSliderDisplay) {
     MenuSliderDisplayTimes001,      // %d of (int)(value * 0.001)  — sbeebulletlvalueActionmat
     MenuSliderDisplayMinus80,       // %d of (int)(value - 80)     — changeviewvalueActionmat
     MenuSliderDisplayDecimal1,      // %.1f
+    MenuSliderDisplayPercent,       // %d%%
 };
 
 @interface MenuSliderRow : UIView

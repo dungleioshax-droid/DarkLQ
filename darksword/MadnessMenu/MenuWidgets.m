@@ -210,6 +210,8 @@ UIFont *MADItalicFont(CGFloat size) {
 - (void)syncBubble {
     if (_displayMode == MenuSliderDisplayDecimal1) {
         _bubble.text = [NSString stringWithFormat:@"%.1fx", _s.value];
+    } else if (_displayMode == MenuSliderDisplayPercent) {
+        _bubble.text = [NSString stringWithFormat:@"%d%%", (int)lroundf(_s.value)];
     } else {
         _bubble.text = [NSString stringWithFormat:@"%d", [self displayInt]];
     }

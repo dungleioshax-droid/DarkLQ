@@ -105,6 +105,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) MenuToggleButton *btnAutoSmite;
 @property (nonatomic, strong) MenuToggleButton *btnBossOnly;
 @property (nonatomic, strong) MenuToggleButton *btnAutoExecute;
+@property (nonatomic, strong) MenuToggleButton *btnAutoArcticOrb;
+@property (nonatomic, strong) MenuSliderRow *sliderArcticOrbHp;
 @property (nonatomic, strong) MenuToggleButton *btnStreamerMode;
 @property (nonatomic, strong) MenuToggleButton *btnCamZoom;
 @property (nonatomic, strong) MenuToggleButton *btnResetAll;
@@ -156,6 +158,11 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL autoExecute = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
     BOOL streamerMode = [defaults boolForKey:kDSHostedStreamerModeEnabledKey];
+    BOOL autoArcticOrb = [defaults boolForKey:kDSHostedAutoArcticOrbEnabledKey];
+    id storedOrbHp = [defaults objectForKey:kDSHostedAutoArcticOrbHpPctKey];
+    float initialOrbHp = storedOrbHp ? (float)[storedOrbHp doubleValue] : kDSHostedAutoArcticOrbHpDefault;
+    if (!isfinite(initialOrbHp)) initialOrbHp = kDSHostedAutoArcticOrbHpDefault;
+    initialOrbHp = fminf(fmaxf(initialOrbHp, kDSHostedAutoArcticOrbHpMin), kDSHostedAutoArcticOrbHpMax);
     BOOL aimElsu = [defaults boolForKey:kDSHostedAimElsuEnabledKey];
     BOOL aimPredict = [defaults boolForKey:kDSHostedAimElsuPredictEnabledKey];
     BOOL aimRangeLine = [defaults boolForKey:kDSHostedAimElsuRangeLineEnabledKey];
@@ -179,6 +186,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_auto_execute_set(autoExecute);
     ds_lq_streamer_mode_set(streamerMode);
+    ds_lq_auto_arctic_orb_set(autoArcticOrb, initialOrbHp);
     ds_lq_aim_elsu_set(aimElsu);
     ds_lq_aim_elsu_predict_set(aimPredict);
     ds_lq_aim_elsu_range_line_set(aimRangeLine);
@@ -609,7 +617,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     if (self.tabPages.count >= 3) {
         self.tabPages[0].frame = CGRectMake(0, 0, pageW, 344.0f);
         self.tabPages[1].frame = CGRectMake(0, 0, pageW, pageAimH);
-        self.tabPages[2].frame = CGRectMake(0, 0, pageW, 214.0f);
+        self.tabPages[2].frame = CGRectMake(0, 0, pageW, 274.0f);
     }
 
     // Tab 0: ESP
@@ -643,10 +651,12 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnAutoSmite.frame = CGRectMake(x0, 26, colW, btnH);
     self.btnBossOnly.frame = CGRectMake(x1, 26, colW, btnH);
     self.btnAutoExecute.frame = CGRectMake(x0, 62, colW, btnH);
-    self.btnStreamerMode.frame = CGRectMake(x1, 62, colW, btnH);
-    self.btnCamZoom.frame = CGRectMake(x0, 124, colW, btnH);
-    self.btnResetAll.frame = CGRectMake(x1, 124, colW, btnH);
-    self.sliderCamZoom.frame = CGRectMake(x0, 162, fullW, 28);
+    self.btnAutoArcticOrb.frame = CGRectMake(x1, 62, colW, btnH);
+    self.sliderArcticOrbHp.frame = CGRectMake(x0, 98, fullW, 28);
+    self.btnCamZoom.frame = CGRectMake(x0, 158, colW, btnH);
+    self.btnStreamerMode.frame = CGRectMake(x1, 158, colW, btnH);
+    self.sliderCamZoom.frame = CGRectMake(x0, 194, fullW, 28);
+    self.btnResetAll.frame = CGRectMake(x0, 230, fullW, btnH);
 }
 
 - (void)applySidebarStateAnimated:(BOOL)animated {
@@ -1025,7 +1035,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     // =========================================================================
     // TAB 2: MISC (Auto Trừng Trị, Chỉ Rồng / Tà, Cam Xa, Zoom Cam, Mặc Định)
     // =========================================================================
-    UIView *pageMisc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 214.0f)];
+    UIView *pageMisc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, pageW, 274.0f)];
     pageMisc.backgroundColor = UIColor.clearColor;
     pageMisc.hidden = YES;
     [self.scroll addSubview:pageMisc];
@@ -1053,16 +1063,36 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_lq_auto_execute_set(isOn);
     };
 
-    self.btnStreamerMode = [self btn:@"ẨN QUAY MÀN HÌNH" frame:CGRectMake(x1, 62, colW, btnH) inView:pageMisc italic:NO];
-    self.btnStreamerMode.on = [defaults boolForKey:kDSHostedStreamerModeEnabledKey];
-    self.btnStreamerMode.onToggle = ^(BOOL isOn) {
-        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedStreamerModeEnabledKey];
-        ds_lq_streamer_mode_set(isOn);
+    id storedOrbHp = [defaults objectForKey:kDSHostedAutoArcticOrbHpPctKey];
+    float initialOrbHp = storedOrbHp ? (float)[storedOrbHp doubleValue] : kDSHostedAutoArcticOrbHpDefault;
+    if (!isfinite(initialOrbHp)) initialOrbHp = kDSHostedAutoArcticOrbHpDefault;
+    initialOrbHp = fminf(fmaxf(initialOrbHp, kDSHostedAutoArcticOrbHpMin), kDSHostedAutoArcticOrbHpMax);
+
+    self.btnAutoArcticOrb = [self btn:@"AUTO BĂNG SƯƠNG" frame:CGRectMake(x1, 62, colW, btnH) inView:pageMisc italic:NO];
+    self.btnAutoArcticOrb.on = [defaults boolForKey:kDSHostedAutoArcticOrbEnabledKey];
+    self.btnAutoArcticOrb.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedAutoArcticOrbEnabledKey];
+        id savedHp = [NSUserDefaults.standardUserDefaults objectForKey:kDSHostedAutoArcticOrbHpPctKey];
+        float hpPct = savedHp ? (float)[savedHp doubleValue] : kDSHostedAutoArcticOrbHpDefault;
+        ds_lq_auto_arctic_orb_set(isOn, hpPct);
     };
 
-    self.headerCamera = [self addSectionHeader:@"CAMERA & HỆ THỐNG" atY:102.0 inView:pageMisc];
+    self.sliderArcticOrbHp = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 98, fullW, 28)
+                                                              min:kDSHostedAutoArcticOrbHpMin
+                                                              max:kDSHostedAutoArcticOrbHpMax
+                                                            value:initialOrbHp
+                                                             name:@"MÁU BĂNG SƯƠNG"];
+    self.sliderArcticOrbHp.displayMode = MenuSliderDisplayPercent;
+    self.sliderArcticOrbHp.onChange = ^(float v) {
+        float rounded = roundf(v);
+        [NSUserDefaults.standardUserDefaults setDouble:rounded forKey:kDSHostedAutoArcticOrbHpPctKey];
+        ds_lq_auto_arctic_orb_set(weakSelf.btnAutoArcticOrb.on, rounded);
+    };
+    [pageMisc addSubview:self.sliderArcticOrbHp];
 
-    self.btnCamZoom = [self btn:@"CAM XA" frame:CGRectMake(x0, 124, colW, btnH) inView:pageMisc italic:NO];
+    self.headerCamera = [self addSectionHeader:@"CAMERA & HỆ THỐNG" atY:136.0 inView:pageMisc];
+
+    self.btnCamZoom = [self btn:@"CAM XA" frame:CGRectMake(x0, 158, colW, btnH) inView:pageMisc italic:NO];
     self.btnCamZoom.on = [defaults boolForKey:kDSHostedCamZoomEnabledKey];
     self.btnCamZoom.onToggle = ^(BOOL isOn) {
         [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedCamZoomEnabledKey];
@@ -1071,7 +1101,14 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_lq_camera_zoom_set(isOn, z);
     };
 
-    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x1, 124, colW, btnH) inView:pageMisc italic:NO];
+    self.btnStreamerMode = [self btn:@"ẨN QUAY MÀN HÌNH" frame:CGRectMake(x1, 158, colW, btnH) inView:pageMisc italic:NO];
+    self.btnStreamerMode.on = [defaults boolForKey:kDSHostedStreamerModeEnabledKey];
+    self.btnStreamerMode.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedStreamerModeEnabledKey];
+        ds_lq_streamer_mode_set(isOn);
+    };
+
+    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x0, 230, fullW, btnH) inView:pageMisc italic:NO];
     self.btnResetAll.on = NO;
     self.btnResetAll.onToggle = ^(BOOL isOn) {
         (void)isOn;
@@ -1084,7 +1121,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     if (!isfinite(initialZoom)) initialZoom = 1.0f;
     initialZoom = fminf(fmaxf(initialZoom, kDSHostedCamZoomMin), kDSHostedCamZoomMax);
 
-    self.sliderCamZoom = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 162, fullW, 28)
+    self.sliderCamZoom = [[MenuSliderRow alloc] initWithFrame:CGRectMake(x0, 196, fullW, 28)
                                                           min:kDSHostedCamZoomMin
                                                           max:kDSHostedCamZoomMax
                                                         value:initialZoom
@@ -1220,6 +1257,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAutoSmite setTitle:@"AUTO TRỪNG TRỊ" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"CHỈ RỒNG / TÀ" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO BỘC PHÁ" forState:UIControlStateNormal];
+        [self.btnAutoArcticOrb setTitle:@"AUTO BĂNG SƯƠNG" forState:UIControlStateNormal];
         [self.btnStreamerMode setTitle:@"ẨN QUAY MÀN HÌNH" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
@@ -1231,6 +1269,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnResetMap setTitle:@"ĐẶT LẠI MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"MẶC ĐỊNH" forState:UIControlStateNormal];
 
+        if (self.sliderArcticOrbHp) self.sliderArcticOrbHp.name = @"MÁU BĂNG SƯƠNG";
         if (self.sliderCamZoom) self.sliderCamZoom.name = @"ZOOM CAM";
         if (self.sliderMapX) self.sliderMapX.name = @"MAP X";
         if (self.sliderMapY) self.sliderMapY.name = @"MAP Y";
@@ -1255,6 +1294,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAutoSmite setTitle:@"AUTO SMITE" forState:UIControlStateNormal];
         [self.btnBossOnly setTitle:@"BOSS ONLY" forState:UIControlStateNormal];
         [self.btnAutoExecute setTitle:@"AUTO EXECUTE" forState:UIControlStateNormal];
+        [self.btnAutoArcticOrb setTitle:@"AUTO ARCTIC ORB" forState:UIControlStateNormal];
         [self.btnStreamerMode setTitle:@"STREAMER MODE" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
@@ -1266,6 +1306,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnResetMap setTitle:@"RESET MAP" forState:UIControlStateNormal];
         [self.btnResetAll setTitle:@"RESET ALL" forState:UIControlStateNormal];
 
+        if (self.sliderArcticOrbHp) self.sliderArcticOrbHp.name = @"ORB HP %";
         if (self.sliderCamZoom) self.sliderCamZoom.name = @"CAM ZOOM";
         if (self.sliderMapX) self.sliderMapX.name = @"MINIMAP X";
         if (self.sliderMapY) self.sliderMapY.name = @"MINIMAP Y";
@@ -1288,6 +1329,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedAutoExecuteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedStreamerModeEnabledKey];
+    [defaults setBool:NO forKey:kDSHostedAutoArcticOrbEnabledKey];
+    [defaults setDouble:kDSHostedAutoArcticOrbHpDefault forKey:kDSHostedAutoArcticOrbHpPctKey];
     [defaults setBool:NO forKey:kDSHostedAimElsuEnabledKey];
     [defaults setBool:YES forKey:kDSHostedAimElsuPredictEnabledKey];
     [defaults setBool:YES forKey:kDSHostedAimElsuRangeLineEnabledKey];
@@ -1308,6 +1351,8 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnBossOnly.on = NO;
     self.btnAutoExecute.on = NO;
     self.btnStreamerMode.on = NO;
+    self.btnAutoArcticOrb.on = NO;
+    [self.sliderArcticOrbHp setSliderValue:kDSHostedAutoArcticOrbHpDefault];
     self.btnCamZoom.on = NO;
     self.btnAimElsu.on = NO;
     self.btnAimPredict.on = YES;
@@ -1333,6 +1378,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_auto_execute_set(false);
     ds_lq_streamer_mode_set(false);
+    ds_lq_auto_arctic_orb_set(false, kDSHostedAutoArcticOrbHpDefault);
     ds_lq_aim_elsu_set(false);
     ds_lq_aim_elsu_predict_set(true);
     ds_lq_aim_elsu_range_line_set(true);
