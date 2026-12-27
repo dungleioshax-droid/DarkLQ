@@ -751,6 +751,8 @@ static void ds_lq_auto_smite_set(bool enabled);
 static void ds_lq_auto_smite_objectives_only_set(bool enabled);
 static void ds_lq_auto_execute_set(bool enabled);
 static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct);
+static void ds_lq_report_check_set(bool enabled);
+static NSString *ds_lq_report_check_copy_status(BOOL isVie, BOOL *hasAlertOut);
 static bool ds_lq_aim_elsu_enabled(void);
 static void ds_lq_aim_elsu_set(bool enabled);
 static void ds_lq_aim_elsu_predict_set(bool enabled);
@@ -826,6 +828,7 @@ static NSString * const kDSHostedAutoArcticOrbHpPctKey =
 static const float kDSHostedAutoArcticOrbHpMin = 5.0f;
 static const float kDSHostedAutoArcticOrbHpMax = 80.0f;
 static const float kDSHostedAutoArcticOrbHpDefault = 30.0f;
+static NSString * const kDSHostedReportCheckEnabledKey = @"lq_report_check_enabled";
 static NSString * const kDSHostedAimElsuEnabledKey = @"lq_aim_elsu_enabled";
 static NSString * const kDSHostedAimElsuPredictEnabledKey =
     @"lq_aim_elsu_predict_enabled";

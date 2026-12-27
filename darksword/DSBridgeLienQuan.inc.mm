@@ -133,6 +133,9 @@ static const uint64_t kDSLienQuanResSkillCfgMaxAttackDistanceOffset = 0x10CULL;
 static const uint64_t kDSLienQuanMsgUseSkillTargetPoolGetMethodInfoRva =
     0x0D0DD138ULL;
 static const uint64_t kDSLienQuanObjectPoolRepositoryMethodInfoRva = 0x0D112D98ULL;
+// Assets.Scripts.GameSystem.SettlementSystem_TypeInfo & CRoleInfoManager singleton
+static const uint64_t kDSLienQuanSettlementSystemTypeInfoRva = 0x0D0CBA08ULL;
+static const uint64_t kDSLienQuanRoleInfoMgrSingletonMethodInfoRva = 0x0D111F70ULL;
 static const uint64_t kDSLienQuanActorLinkerBuffControlOffset = 0x40ULL;
 static const uint64_t kDSLienQuanSpawnedBuffListOffset = 0x30ULL;
 static const uint64_t kDSLienQuanBuffSkillCfgDataOffset = 0x60ULL;
@@ -271,6 +274,29 @@ static uint32_t g_dslqAutoArcticOrbHostPlayerId = 0;
 static CFAbsoluteTime g_dslqAutoArcticOrbLastEnqueue = 0;
 static int32_t g_dslqAutoArcticOrbLastHostHp = 0;
 static CFAbsoluteTime g_dslqAutoArcticOrbLastDamagedAt = 0;
+static std::atomic<bool> g_dslqReportCheckEnabled(false);
+static bool g_dslqReportCheckLoadedDefaults = false;
+static CFAbsoluteTime g_dslqReportCheckNextPoll = 0;
+
+typedef struct {
+    bool valid;
+    bool hasViolation;
+    bool hasRoleCredit;
+    uint32_t creditScore;
+    int32_t sumDelCreditValue;
+    uint32_t mostDelCreditType;
+    uint32_t violationScore;
+    uint32_t violationLevel;
+    uint32_t recentViolationTimes;
+    uint32_t banChatMinutes;
+    uint32_t banPvpMinutes;
+    int32_t violationCount;
+    int16_t violationTypes[8];
+    int16_t violationSources[8];
+} DSLQReportCheckSnapshot;
+
+static os_unfair_lock g_dslqReportCheckLock = OS_UNFAIR_LOCK_INIT;
+static DSLQReportCheckSnapshot g_dslqReportCheckSnapshot = {};
 static std::atomic<bool> g_dslqAimElsuEnabled(false);
 static std::atomic<bool> g_dslqAimElsuPredictEnabled(true);
 static std::atomic<int32_t> g_dslqAimElsuTargetMode(
@@ -1341,6 +1367,10 @@ static void ds_lq_reset_runtime_cache(void) {
     g_dslqAutoArcticOrbLastEnqueue = 0;
     g_dslqAutoArcticOrbLastHostHp = 0;
     g_dslqAutoArcticOrbLastDamagedAt = 0;
+    g_dslqReportCheckNextPoll = 0;
+    os_unfair_lock_lock(&g_dslqReportCheckLock);
+    memset(&g_dslqReportCheckSnapshot, 0, sizeof(g_dslqReportCheckSnapshot));
+    os_unfair_lock_unlock(&g_dslqReportCheckLock);
     g_dslqCachedViewportValid = false;
     memset(g_dslqCachedViewport, 0, sizeof(g_dslqCachedViewport));
     g_dslqRosterLocked = false;
@@ -1474,6 +1504,140 @@ static void ds_lq_auto_arctic_orb_set(bool enabled, float hpPct) {
     [NSUserDefaults.standardUserDefaults
         setDouble:(double)hpPct forKey:kDSHostedAutoArcticOrbHpPctKey];
 }
+
+static void ds_lq_report_check_set(bool enabled) {
+    g_dslqReportCheckEnabled.store(enabled, std::memory_order_release);
+    g_dslqReportCheckNextPoll = 0;
+    [NSUserDefaults.standardUserDefaults
+        setBool:enabled forKey:kDSHostedReportCheckEnabledKey];
+}
+
+static NSString *ds_lq_violation_type_name(int16_t type, BOOL isVie) {
+    switch (type) {
+        case 1:  return isVie ? @"Lăng mạ / Chửi bậy" : @"Abuse / Profanity";
+        case 2:  return isVie ? @"Lên đồ bất thường" : @"Abnormal Build";
+        case 3:  return isVie ? @"Cố tình feed" : @"Intentional Feeding";
+        case 4:  return isVie ? @"AFK / Treo máy" : @"AFK / Hang-up";
+        case 5:  return isVie ? @"Phá trận / Quấy rối" : @"Disruptive Play";
+        case 6:  return isVie ? @"Về tế đàn đầy máu" : @"Idle at Base";
+        case 7:  return isVie ? @"Cố tình phá đồ" : @"Malicious Build";
+        case 8:  return isVie ? @"Cố tình AFK" : @"Malicious AFK";
+        case 9:  return isVie ? @"Cố tình tặng mạng" : @"Malicious Feeding";
+        case 10: return isVie ? @"Cố tình ở tế đàn" : @"Malicious Base Idle";
+        case 11: return isVie ? @"Cố tình phá trận" : @"Malicious Interference";
+        case 12: return isVie ? @"Chơi tiêu cực" : @"Passive Play";
+        case 13: return isVie ? @"Tranh vị trí" : @"Role Conflict";
+        case 14: return isVie ? @"Phá Cấm/Chọn" : @"Draft Griefing";
+        case 15: return isVie ? @"Nghi vấn Gian lận (WG)" : @"Cheating / Hack (WG)";
+        case 16: return isVie ? @"Hành vi xấu khác" : @"Other Misconduct";
+        default: return [NSString stringWithFormat:(isVie ? @"Lý do #%d" : @"Reason #%d"), (int)type];
+    }
+}
+
+static NSString *ds_lq_violation_source_name(int16_t src, BOOL isVie) {
+    switch (src) {
+        case 1:  return isVie ? @"Client" : @"Client";
+        case 2:  return isVie ? @"Dữ liệu trận" : @"Match Data";
+        case 3:  return isVie ? @"Server" : @"Server";
+        case 4:  return isVie ? @"Người chơi tố cáo" : @"Player Report";
+        case 5:  return isVie ? @"Bình chọn tố cáo" : @"Team Vote Report";
+        case 7:  return isVie ? @"Đánh dấu tố cáo" : @"Player Mark";
+        default: return isVie ? @"Hệ thống" : @"System";
+    }
+}
+
+static NSString *ds_lq_credit_chg_type_name(uint32_t t, BOOL isVie) {
+    switch (t) {
+        case 1:  return isVie ? @"Tố cáo AFK" : @"Reported AFK";
+        case 2:  return isVie ? @"Tố cáo Feed" : @"Reported Feeding";
+        case 3:  return isVie ? @"Tố cáo Chơi tiêu cực" : @"Reported Passive";
+        case 4:  return isVie ? @"Tố cáo Chửi bậy" : @"Reported Abuse";
+        case 5:  return isVie ? @"Tố cáo Phá trận" : @"Reported Griefing";
+        case 6:  return isVie ? @"Tố cáo Hack / Gian lận" : @"Reported Cheating";
+        case 7:  return isVie ? @"Treo máy (AFK)" : @"Hang-up (AFK)";
+        case 14: return isVie ? @"Lăng mạ" : @"Verbal Abuse";
+        case 16: return isVie ? @"Không giao tranh" : @"Refusing Teamfight";
+        case 17: return isVie ? @"Chơi tiêu cực" : @"Passive Play";
+        case 25: return isVie ? @"Cảnh cáo qua thư" : @"Warning Mail";
+        default: return nil;
+    }
+}
+
+static NSString *ds_lq_report_check_copy_status(BOOL isVie, BOOL *hasAlertOut) {
+    DSLQReportCheckSnapshot snap = {};
+    os_unfair_lock_lock(&g_dslqReportCheckLock);
+    snap = g_dslqReportCheckSnapshot;
+    os_unfair_lock_unlock(&g_dslqReportCheckLock);
+
+    if (hasAlertOut) *hasAlertOut = NO;
+    if (!snap.valid) {
+        return isVie
+            ? @"Đang kết nối dữ liệu game...\nMở game để tự động kiểm tra tố cáo."
+            : @"Connecting to game data...\nOpen the game to check reports.";
+    }
+
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    if (snap.hasRoleCredit) {
+        NSString *creditLine = [NSString stringWithFormat:
+            (isVie ? @"Uy tín: %u" : @"Credit: %u"), snap.creditScore];
+        if (snap.sumDelCreditValue != 0) {
+            int32_t delVal = snap.sumDelCreditValue > 0
+                ? -snap.sumDelCreditValue : snap.sumDelCreditValue;
+            creditLine = [creditLine stringByAppendingFormat:@" (%d)", delVal];
+        }
+        NSString *mainReason = ds_lq_credit_chg_type_name(snap.mostDelCreditType, isVie);
+        if (mainReason.length > 0) {
+            creditLine = [creditLine stringByAppendingFormat:
+                (isVie ? @" • Gần nhất: %@" : @" • Main: %@"), mainReason];
+        }
+        [lines addObject:creditLine];
+    }
+
+    if (snap.hasViolation && (snap.violationCount > 0 || snap.violationScore > 0 ||
+                              snap.banChatMinutes > 0 || snap.banPvpMinutes > 0)) {
+        if (hasAlertOut) *hasAlertOut = YES;
+        if (snap.violationCount > 0) {
+            NSMutableArray<NSString *> *reasons = [NSMutableArray array];
+            int count = MIN(snap.violationCount, 4);
+            for (int i = 0; i < count; i++) {
+                NSString *r = ds_lq_violation_type_name(snap.violationTypes[i], isVie);
+                NSString *s = ds_lq_violation_source_name(snap.violationSources[i], isVie);
+                [reasons addObject:[NSString stringWithFormat:@"%@ [%@]", r, s]];
+            }
+            [lines addObject:[NSString stringWithFormat:
+                (isVie ? @"⚠ BỊ TỐ CÁO: %@" : @"⚠ REPORTED: %@"),
+                [reasons componentsJoinedByString:@", "]]];
+        } else {
+            [lines addObject:(isVie ? @"⚠ PHÁT HIỆN CẢNH BÁO VI PHẠM" : @"⚠ VIOLATION WARNING DETECTED")];
+        }
+        NSString *lvlStr = snap.violationLevel == 3 ? (isVie ? @"Cao" : @"High")
+                         : snap.violationLevel == 2 ? (isVie ? @"Trung bình" : @"Medium")
+                         : (isVie ? @"Nhẹ" : @"Low");
+        NSMutableString *meta = [NSMutableString stringWithFormat:
+            (isVie ? @"Mức: %@ • Điểm VP: %u" : @"Level: %@ • Score: %u"),
+            lvlStr, snap.violationScore];
+        if (snap.banChatMinutes > 0) {
+            [meta appendFormat:(isVie ? @" • Cấm chat: %up" : @" • Mute: %um"), snap.banChatMinutes];
+        }
+        if (snap.banPvpMinutes > 0) {
+            [meta appendFormat:(isVie ? @" • Cấm đấu: %up" : @" • Ban: %um"), snap.banPvpMinutes];
+        }
+        [lines addObject:meta];
+    } else {
+        if (snap.mostDelCreditType >= 1 && snap.mostDelCreditType <= 6 && snap.sumDelCreditValue != 0) {
+            if (hasAlertOut) *hasAlertOut = YES;
+            NSString *r = ds_lq_credit_chg_type_name(snap.mostDelCreditType, isVie);
+            [lines addObject:[NSString stringWithFormat:
+                (isVie ? @"⚠ Ghi nhận trừ uy tín: %@" : @"⚠ Credit deduction: %@"), r ?: @"-"]];
+        } else {
+            [lines addObject:(isVie ? @"Trạng thái: An toàn • Chưa có tố cáo mới"
+                                    : @"Status: Clean • No new reports")];
+        }
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
+static void ds_lq_report_check_tick(CFAbsoluteTime now);
 
 static bool ds_lq_aim_elsu_enabled(void) {
     return g_dslqAimElsuEnabled.load(std::memory_order_acquire);
@@ -6355,6 +6519,131 @@ static int ds_lq_copy_projected_heroes(DSLQProjectedHero out[5],
     return enemyCount;
 }
 
+static void ds_lq_report_check_tick(CFAbsoluteTime now) {
+    if (!g_dslqReportCheckLoadedDefaults) {
+        g_dslqReportCheckLoadedDefaults = true;
+        bool enabled = [NSUserDefaults.standardUserDefaults
+            boolForKey:kDSHostedReportCheckEnabledKey];
+        g_dslqReportCheckEnabled.store(enabled, std::memory_order_release);
+    }
+    if (!g_dslqReportCheckEnabled.load(std::memory_order_acquire)) return;
+    if (now < g_dslqReportCheckNextPoll) return;
+    g_dslqReportCheckNextPoll = now + 1.0;
+
+    DSLQReportCheckSnapshot snap = {};
+    snap.valid = true;
+
+    // 1. Read CRoleInfo credit score & deduction reason via CRoleInfoManager.
+    uint64_t roleMgr = ds_lq_singleton_instance_from_methodinfo(
+        kDSLienQuanRoleInfoMgrSingletonMethodInfoRva);
+    uint64_t container = ds_lq_valid(roleMgr) ? ds_lq_read_ptr(roleMgr + 0x08ULL) : 0;
+    uint64_t listView = ds_lq_valid(container) ? ds_lq_read_ptr(container + 0x10ULL) : 0;
+    uint64_t listObj = ds_lq_valid(listView)
+        ? ds_lq_read_ptr(listView + kDSLienQuanListViewContextOffset) : 0;
+    DSLQManagedListState roleList = {};
+    if (ds_lq_read_managed_list(listObj, &roleList) && roleList.size > 0) {
+        uint64_t roleInfo = ds_lq_read_ptr(
+            roleList.items + kDSLienQuanManagedArrayDataOffset);
+        if (ds_lq_valid(roleInfo)) {
+            uint32_t creditScore = 0;
+            int32_t sumDel = 0;
+            uint32_t mostDelType = 0;
+            if (ds_lq_read(roleInfo + 0x11CULL, &creditScore, sizeof(creditScore)) &&
+                creditScore <= 200U) {
+                (void)ds_lq_read(roleInfo + 0x124ULL, &sumDel, sizeof(sumDel));
+                (void)ds_lq_read(roleInfo + 0x128ULL, &mostDelType, sizeof(mostDelType));
+                snap.hasRoleCredit = true;
+                snap.creditScore = creditScore;
+                snap.sumDelCreditValue = sumDel;
+                snap.mostDelCreditType = mostDelType;
+            }
+        }
+    }
+
+    // 2. Read SettlementSystem.s_cachedViolationPunishInfo (+0x30) & flag (+0x38).
+    uint64_t settleFields = ds_lq_static_fields_from_typeinfo(
+        kDSLienQuanSettlementSystemTypeInfoRva);
+    if (ds_lq_valid(settleFields)) {
+        uint8_t hasFlag = 0;
+        uint64_t punishInfo = ds_lq_read_ptr(settleFields + 0x30ULL);
+        (void)ds_lq_read(settleFields + 0x38ULL, &hasFlag, sizeof(hasFlag));
+        if (ds_lq_valid(punishInfo)) {
+            uint32_t accScore = 0;
+            uint32_t level = 0;
+            int32_t infoNum = 0;
+            uint64_t infoList = 0;
+            uint64_t detailInfo = 0;
+            (void)ds_lq_read(punishInfo + 0x08ULL, &accScore, sizeof(accScore));
+            (void)ds_lq_read(punishInfo + 0x0CULL, &level, sizeof(level));
+            detailInfo = ds_lq_read_ptr(punishInfo + 0x10ULL);
+            (void)ds_lq_read(punishInfo + 0x18ULL, &infoNum, sizeof(infoNum));
+            infoList = ds_lq_read_ptr(punishInfo + 0x20ULL);
+
+            if (hasFlag || infoNum > 0 || accScore > 0 || level > 0) {
+                snap.hasViolation = true;
+                snap.violationScore = accScore;
+                snap.violationLevel = level;
+            }
+            if (ds_lq_valid(infoList) && infoNum > 0) {
+                uint64_t arrLen = 0;
+                if (ds_lq_read(infoList + kDSLienQuanManagedArrayLengthOffset,
+                               &arrLen, sizeof(arrLen)) && arrLen <= 64) {
+                    int32_t limit = MIN(MIN(infoNum, (int32_t)arrLen), 8);
+                    for (int32_t i = 0; i < limit; i++) {
+                        uint64_t item = ds_lq_read_ptr(
+                            infoList + kDSLienQuanManagedArrayDataOffset +
+                            (uint64_t)i * sizeof(uint64_t));
+                        if (!ds_lq_valid(item)) continue;
+                        int16_t vType = 0;
+                        int16_t vSrc = 0;
+                        if (ds_lq_read(item + 0x08ULL, &vType, sizeof(vType)) &&
+                            ds_lq_read(item + 0x0AULL, &vSrc, sizeof(vSrc)) &&
+                            vType > 0) {
+                            int idx = snap.violationCount;
+                            if (idx < 8) {
+                                snap.violationTypes[idx] = vType;
+                                snap.violationSources[idx] = vSrc;
+                                snap.violationCount = idx + 1;
+                                snap.hasViolation = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (ds_lq_valid(detailInfo)) {
+                (void)ds_lq_read(detailInfo + 0x28ULL,
+                                 &snap.recentViolationTimes,
+                                 sizeof(snap.recentViolationTimes));
+                int32_t dNum = 0;
+                uint64_t dArr = ds_lq_read_ptr(detailInfo + 0x10ULL);
+                if (ds_lq_read(detailInfo + 0x08ULL, &dNum, sizeof(dNum)) &&
+                    dNum > 0 && ds_lq_valid(dArr)) {
+                    uint64_t dLen = 0;
+                    if (ds_lq_read(dArr + kDSLienQuanManagedArrayLengthOffset,
+                                   &dLen, sizeof(dLen)) && dLen <= 32) {
+                        int32_t dLimit = MIN(MIN(dNum, (int32_t)dLen), 8);
+                        for (int32_t i = 0; i < dLimit; i++) {
+                            uint64_t dItem = ds_lq_read_ptr(
+                                dArr + kDSLienQuanManagedArrayDataOffset +
+                                (uint64_t)i * sizeof(uint64_t));
+                            if (!ds_lq_valid(dItem)) continue;
+                            uint32_t chatM = 0, pvpM = 0;
+                            (void)ds_lq_read(dItem + 0x10ULL, &chatM, sizeof(chatM));
+                            (void)ds_lq_read(dItem + 0x14ULL, &pvpM, sizeof(pvpM));
+                            if (chatM > snap.banChatMinutes) snap.banChatMinutes = chatM;
+                            if (pvpM > snap.banPvpMinutes) snap.banPvpMinutes = pvpM;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    os_unfair_lock_lock(&g_dslqReportCheckLock);
+    g_dslqReportCheckSnapshot = snap;
+    os_unfair_lock_unlock(&g_dslqReportCheckLock);
+}
+
 static void ds_lq_tick(void) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     bool runFallbackScan = now >= g_dslqNextFallbackScan;
@@ -6362,6 +6651,7 @@ static void ds_lq_tick(void) {
     if (!attached) {
         return;
     }
+    ds_lq_report_check_tick(now);
     uint64_t framework = 0;
     uint64_t actorManager = 0;
     uint64_t logicCore = 0;

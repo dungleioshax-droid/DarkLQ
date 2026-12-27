@@ -108,6 +108,9 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
 @property (nonatomic, strong) MenuToggleButton *btnAutoArcticOrb;
 @property (nonatomic, strong) MenuSliderRow *sliderArcticOrbHp;
 @property (nonatomic, strong) MenuToggleButton *btnStreamerMode;
+@property (nonatomic, strong) MenuToggleButton *btnReportCheck;
+@property (nonatomic, strong) UIView *reportStatusBox;
+@property (nonatomic, strong) UILabel *reportStatusLabel;
 @property (nonatomic, strong) MenuToggleButton *btnCamZoom;
 @property (nonatomic, strong) MenuToggleButton *btnResetAll;
 @property (nonatomic, strong) MenuSliderRow *sliderCamZoom;
@@ -158,6 +161,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     BOOL bossOnly = [defaults boolForKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     BOOL autoExecute = [defaults boolForKey:kDSHostedAutoExecuteEnabledKey];
     BOOL streamerMode = [defaults boolForKey:kDSHostedStreamerModeEnabledKey];
+    BOOL reportCheck = [defaults boolForKey:kDSHostedReportCheckEnabledKey];
     BOOL autoArcticOrb = [defaults boolForKey:kDSHostedAutoArcticOrbEnabledKey];
     id storedOrbHp = [defaults objectForKey:kDSHostedAutoArcticOrbHpPctKey];
     float initialOrbHp = storedOrbHp ? (float)[storedOrbHp doubleValue] : kDSHostedAutoArcticOrbHpDefault;
@@ -186,6 +190,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_objectives_only_set(bossOnly);
     ds_lq_auto_execute_set(autoExecute);
     ds_lq_streamer_mode_set(streamerMode);
+    ds_lq_report_check_set(reportCheck);
     ds_lq_auto_arctic_orb_set(autoArcticOrb, initialOrbHp);
     ds_lq_aim_elsu_set(aimElsu);
     ds_lq_aim_elsu_predict_set(aimPredict);
@@ -614,10 +619,11 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     CGFloat rangeLineY = self.aimTargetDropdownOpen ? (130.0f + dropdownBoxH + 8.0f) : 138.0f;
     CGFloat pageAimH = MAX(200.0f, rangeLineY + btnH + 14.0f);
 
+    CGFloat pageMiscH = self.btnReportCheck.on ? 344.0f : 268.0f;
     if (self.tabPages.count >= 3) {
         self.tabPages[0].frame = CGRectMake(0, 0, pageW, 344.0f);
         self.tabPages[1].frame = CGRectMake(0, 0, pageW, pageAimH);
-        self.tabPages[2].frame = CGRectMake(0, 0, pageW, 274.0f);
+        self.tabPages[2].frame = CGRectMake(0, 0, pageW, pageMiscH);
     }
 
     // Tab 0: ESP
@@ -656,7 +662,11 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnCamZoom.frame = CGRectMake(x0, 158, colW, btnH);
     self.btnStreamerMode.frame = CGRectMake(x1, 158, colW, btnH);
     self.sliderCamZoom.frame = CGRectMake(x0, 194, fullW, 28);
-    self.btnResetAll.frame = CGRectMake(x0, 230, fullW, btnH);
+    self.btnReportCheck.frame = CGRectMake(x0, 228, colW, btnH);
+    self.btnResetAll.frame = CGRectMake(x1, 228, colW, btnH);
+    self.reportStatusBox.frame = CGRectMake(x0, 264, fullW, 70);
+    self.reportStatusBox.hidden = !self.btnReportCheck.on;
+    self.reportStatusLabel.frame = CGRectMake(10, 6, MAX(80.0f, fullW - 20.0f), 58);
 }
 
 - (void)applySidebarStateAnimated:(BOOL)animated {
@@ -1108,13 +1118,44 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         ds_lq_streamer_mode_set(isOn);
     };
 
-    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x0, 230, fullW, btnH) inView:pageMisc italic:NO];
+    self.btnReportCheck = [self btn:@"KIỂM TRA TỐ CÁO" frame:CGRectMake(x0, 228, colW, btnH) inView:pageMisc italic:NO];
+    self.btnReportCheck.on = [defaults boolForKey:kDSHostedReportCheckEnabledKey];
+    self.btnReportCheck.onToggle = ^(BOOL isOn) {
+        [NSUserDefaults.standardUserDefaults setBool:isOn forKey:kDSHostedReportCheckEnabledKey];
+        ds_lq_report_check_set(isOn);
+        [weakSelf refreshReportCheckUI];
+        CGFloat pw = MAX(160.0f, weakSelf.scroll.bounds.size.width);
+        CGFloat bh = MAX(140.0f, weakSelf.scroll.bounds.size.height);
+        [weakSelf layoutTabPagesForWidth:pw];
+        if (weakSelf.selectedTabIndex < weakSelf.tabPages.count) {
+            UIView *activePage = weakSelf.tabPages[weakSelf.selectedTabIndex];
+            weakSelf.scroll.contentSize = CGSizeMake(pw, MAX(activePage.frame.size.height, bh));
+        }
+    };
+
+    self.btnResetAll = [self btn:@"MẶC ĐỊNH" frame:CGRectMake(x1, 228, colW, btnH) inView:pageMisc italic:NO];
     self.btnResetAll.on = NO;
     self.btnResetAll.onToggle = ^(BOOL isOn) {
         (void)isOn;
         weakSelf.btnResetAll.on = NO;
         [weakSelf resetToDefaults];
     };
+
+    self.reportStatusBox = [[UIView alloc] initWithFrame:CGRectMake(x0, 264, fullW, 70)];
+    self.reportStatusBox.backgroundColor = [UIColor colorWithRed:0.05 green:0.09 blue:0.15 alpha:0.72];
+    self.reportStatusBox.layer.cornerRadius = 10.0;
+    self.reportStatusBox.layer.cornerCurve = kCACornerCurveContinuous;
+    self.reportStatusBox.layer.borderWidth = 1.0;
+    self.reportStatusBox.layer.borderColor = [UIColor colorWithRed:0.36 green:0.88 blue:1.0 alpha:0.35].CGColor;
+    self.reportStatusBox.hidden = !self.btnReportCheck.on;
+    [pageMisc addSubview:self.reportStatusBox];
+
+    self.reportStatusLabel = [[UILabel alloc] initWithFrame:CGRectMake(10, 6, MAX(80.0f, fullW - 20.0f), 58)];
+    self.reportStatusLabel.numberOfLines = 4;
+    self.reportStatusLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+    self.reportStatusLabel.textColor = [UIColor colorWithWhite:0.94 alpha:1.0];
+    self.reportStatusLabel.textAlignment = NSTextAlignmentLeft;
+    [self.reportStatusBox addSubview:self.reportStatusLabel];
 
     id storedZoom = [defaults objectForKey:kDSHostedCamZoomValueKey];
     float initialZoom = storedZoom ? (float)[storedZoom doubleValue] : 1.0f;
@@ -1188,12 +1229,30 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tickClock) userInfo:nil repeats:YES];
 }
 
+- (void)refreshReportCheckUI {
+    if (!self.reportStatusLabel || !self.reportStatusBox) return;
+    self.reportStatusBox.hidden = !self.btnReportCheck.on;
+    if (!self.btnReportCheck.on) return;
+    BOOL isVie = [self.currentLang isEqualToString:@"VIE"];
+    BOOL hasAlert = NO;
+    NSString *status = ds_lq_report_check_copy_status(isVie, &hasAlert);
+    self.reportStatusLabel.text = status ?: @"";
+    if (hasAlert) {
+        self.reportStatusBox.layer.borderColor = [UIColor colorWithRed:1.0 green:0.38 blue:0.34 alpha:0.85].CGColor;
+        self.reportStatusLabel.textColor = [UIColor colorWithRed:1.0 green:0.82 blue:0.80 alpha:1.0];
+    } else {
+        self.reportStatusBox.layer.borderColor = [UIColor colorWithRed:0.36 green:0.88 blue:1.0 alpha:0.35].CGColor;
+        self.reportStatusLabel.textColor = [UIColor colorWithWhite:0.94 alpha:1.0];
+    }
+}
+
 - (void)tickClock {
     NSString *ds = [self.ttime stringFromDate:[NSDate date]];
     self.clockLabel.text = ds ?: @"";
     float lvl = [UIDevice currentDevice].batteryLevel;
     if (lvl < 0) lvl = 1.0f;
     self.batteryLabel.text = [NSString stringWithFormat:@"%0.0f%%", lvl * 100.0];
+    [self refreshReportCheckUI];
 }
 
 - (void)contactTapped {
@@ -1259,6 +1318,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAutoExecute setTitle:@"AUTO BỘC PHÁ" forState:UIControlStateNormal];
         [self.btnAutoArcticOrb setTitle:@"AUTO BĂNG SƯƠNG" forState:UIControlStateNormal];
         [self.btnStreamerMode setTitle:@"ẨN QUAY MÀN HÌNH" forState:UIControlStateNormal];
+        [self.btnReportCheck setTitle:@"KIỂM TRA TỐ CÁO" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAM XA" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
         [self.btnAimPredict setTitle:@"AIM DỰ ĐOÁN" forState:UIControlStateNormal];
@@ -1296,6 +1356,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         [self.btnAutoExecute setTitle:@"AUTO EXECUTE" forState:UIControlStateNormal];
         [self.btnAutoArcticOrb setTitle:@"AUTO ARCTIC ORB" forState:UIControlStateNormal];
         [self.btnStreamerMode setTitle:@"STREAMER MODE" forState:UIControlStateNormal];
+        [self.btnReportCheck setTitle:@"REPORT CHECK" forState:UIControlStateNormal];
         [self.btnCamZoom setTitle:@"CAMERA ZOOM" forState:UIControlStateNormal];
         [self.btnAimElsu setTitle:@"AIMBOT" forState:UIControlStateNormal];
         [self.btnAimPredict setTitle:@"AIM PREDICT" forState:UIControlStateNormal];
@@ -1312,6 +1373,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
         if (self.sliderMapY) self.sliderMapY.name = @"MINIMAP Y";
     }
     [self refreshAimTargetDropdownTitle];
+    [self refreshReportCheckUI];
 }
 
 - (void)resetToDefaults {
@@ -1329,6 +1391,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     [defaults setBool:NO forKey:kDSHostedAutoSmiteObjectivesOnlyKey];
     [defaults setBool:NO forKey:kDSHostedAutoExecuteEnabledKey];
     [defaults setBool:NO forKey:kDSHostedStreamerModeEnabledKey];
+    [defaults setBool:NO forKey:kDSHostedReportCheckEnabledKey];
     [defaults setBool:NO forKey:kDSHostedAutoArcticOrbEnabledKey];
     [defaults setDouble:kDSHostedAutoArcticOrbHpDefault forKey:kDSHostedAutoArcticOrbHpPctKey];
     [defaults setBool:NO forKey:kDSHostedAimElsuEnabledKey];
@@ -1351,6 +1414,7 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     self.btnBossOnly.on = NO;
     self.btnAutoExecute.on = NO;
     self.btnStreamerMode.on = NO;
+    self.btnReportCheck.on = NO;
     self.btnAutoArcticOrb.on = NO;
     [self.sliderArcticOrbHp setSliderValue:kDSHostedAutoArcticOrbHpDefault];
     self.btnCamZoom.on = NO;
@@ -1378,7 +1442,9 @@ static inline UIColor *DSLiquidAccentAlpha(CGFloat a) {
     ds_lq_auto_smite_objectives_only_set(false);
     ds_lq_auto_execute_set(false);
     ds_lq_streamer_mode_set(false);
+    ds_lq_report_check_set(false);
     ds_lq_auto_arctic_orb_set(false, kDSHostedAutoArcticOrbHpDefault);
+    [self refreshReportCheckUI];
     ds_lq_aim_elsu_set(false);
     ds_lq_aim_elsu_predict_set(true);
     ds_lq_aim_elsu_range_line_set(true);
